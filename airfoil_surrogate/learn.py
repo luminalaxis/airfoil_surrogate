@@ -7,7 +7,8 @@
   baseline : 얇은 익형 이론 CL = 2π(α − α0) (α0는 형상의 캠버선으로 계산), log10 CD = 학습 데이터 평균
   lgbm     : LightGBM. 목표별로 평균 모델 + 분위 회귀(5%, 95%) 모델 → 90% 예측 구간
   mlp      : PyTorch 다층 퍼셉트론. 시드만 다른 n_seeds개 앙상블, 평균 = 예측, 표준편차 × 1.645 → 90% 예측 구간
-  lgbm·mlp의 예측 구간은 검증 세트로 폭을 보정한다 (conformal_factors, 배수는 run.json의 conformal_factors)
+  기본은 기획서대로 분위 회귀·앙상블 구간을 그대로 쓴다. 추가 분석으로 --conformal global이면 검증 세트로
+  구간 폭을 보정하고, regime이면 예측 CL 곡선으로 정한 유동 구간별로 배수를 따로 구한다 (run.json의 conformal_factors)
 
 평가 (runs/ml/<이름>/metrics.csv)
   분할(val, test, test_ood)마다 조건별 표본 수와 MAE(cl), MAE(log10_cd), 90% 예측 구간 폭·실제 포함률.
@@ -32,7 +33,7 @@ from statistics import NormalDist
 import numpy as np
 
 from .config import ConfigError, ProjectConfig
-from .dataset import MLConfig, dataset_dir, load_dataset
+from .dataset import GEOM_COLUMNS, MLConfig, dataset_dir, load_dataset, mark_near_stall
 
 TARGETS = ("cl", "log10_cd")
 MODEL_NAMES = ("baseline", "lgbm", "mlp")
@@ -55,12 +56,19 @@ class TrainOptions:
     features: str = "cst16"           # cst16 / cst8
     hidden: list = field(default_factory=lambda: [64, 64])
     n_seeds: int = 5
+    seed_offset: int = 0              # MLP 시드 = seed_offset .. seed_offset + n_seeds − 1 (시드 민감도 확인용)
     epochs: int = 2000
     patience: int = 100
     lr: float = 1e-3
     batch_size: int = 256
     stall_weight: float = 1.0         # 실속 부근 학습 케이스 가중치 (개선 실험)
+    noise_scale: float = 0.0          # >0이면 가중치 × 1/(1 + conv_cl_std/noise_scale): 진동 폭이 큰 라벨을 덜 믿음 (개선 실험)
     ood_train_fraction: float = 0.0   # test_ood 형상 중 이 비율을 학습에 추가 (개선 실험)
+    conformal: str = "none"           # 예측 구간 보정 (추가 분석): none(기획서 그대로) / global / regime
+    residual: bool = False            # 얇은 익형 이론 CL과의 차이를 학습, 입력에 α − α0 추가 (개선 실험)
+    geom: bool = False                # 형상 물리량(두께·캠버와 그 위치, 뒷전 두께, α0)을 입력에 추가 (개선 실험)
+    refit: bool = False               # MLP: 조기 종료로 정한 에폭 수로 train+val 전체에 다시 학습 (최종 모델용).
+                                      # 이때 val 지표는 학습 데이터 점수라 의미 없음. conformal 배수는 재학습 전 모델로 구함
     name: str | None = None
 
 
@@ -150,10 +158,21 @@ class MLPEnsemble:
         vx = torch.tensor((xv - self.xm) / self.xs, dtype=torch.float32)
         vy = torch.tensor((yv - self.ym) / self.ys, dtype=torch.float32)
         self.nets, self.history = [], []
-        for seed in range(self.opts.n_seeds):
+        for seed in range(self.opts.seed_offset, self.opts.seed_offset + self.opts.n_seeds):
             net, best = self._train_one(torch, seed, tx, ty, tw, vx, vy)
             self.nets.append(net)
             self.history.append(best)
+
+    def refit(self, rows, weights) -> None:
+        """train+val 전체로 시드마다 조기 종료 때의 최적 에폭 수만큼 다시 학습한다 (정규화 통계는 그대로)."""
+        import torch
+
+        x, y = _matrix(rows, self.cols), np.array([[r[t] for t in TARGETS] for r in rows])
+        tx = torch.tensor((x - self.xm) / self.xs, dtype=torch.float32)
+        ty = torch.tensor((y - self.ym) / self.ys, dtype=torch.float32)
+        tw = torch.tensor(weights / weights.mean(), dtype=torch.float32)
+        self.nets = [self._train_one(torch, h["seed"], tx, ty, tw, None, None, fixed_epochs=h["best_epoch"])[0]
+                     for h in self.history]
 
     def _net(self, torch, n_in: int):
         layers, width = [], n_in
@@ -163,14 +182,14 @@ class MLPEnsemble:
         layers.append(torch.nn.Linear(width, len(TARGETS)))
         return torch.nn.Sequential(*layers)
 
-    def _train_one(self, torch, seed, tx, ty, tw, vx, vy):
+    def _train_one(self, torch, seed, tx, ty, tw, vx, vy, fixed_epochs: int | None = None):
         torch.manual_seed(seed)
         gen = torch.Generator().manual_seed(seed)
         net = self._net(torch, tx.shape[1])
         opt = torch.optim.Adam(net.parameters(), lr=self.opts.lr, weight_decay=1e-5)
-        best, best_state, wait = math.inf, None, 0
+        best, best_state, wait, best_epoch = math.inf, None, 0, 0
         n = len(tx)
-        for epoch in range(self.opts.epochs):
+        for epoch in range(fixed_epochs or self.opts.epochs):
             net.train()
             perm = torch.randperm(n, generator=gen)
             for i in range(0, n, self.opts.batch_size):
@@ -179,18 +198,23 @@ class MLPEnsemble:
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
+            if fixed_epochs:
+                continue
             net.eval()
             with torch.no_grad():
                 v = float(((net(vx) - vy) ** 2).mean()) if len(vx) else float(loss)
             if v < best - 1e-6:
-                best, wait = v, 0
+                best, wait, best_epoch = v, 0, epoch + 1
                 best_state = {k: t.clone() for k, t in net.state_dict().items()}
             else:
                 wait += 1
                 if wait >= self.opts.patience:
                     break
+        net.eval()
+        if fixed_epochs:
+            return net, {"seed": seed, "epochs": fixed_epochs}
         net.load_state_dict(best_state)
-        return net, {"seed": seed, "val_loss": best, "epochs": epoch + 1}
+        return net, {"seed": seed, "val_loss": best, "epochs": epoch + 1, "best_epoch": best_epoch}
 
     def predict(self, rows):
         import torch
@@ -203,6 +227,38 @@ class MLPEnsemble:
         for k, t in enumerate(TARGETS):
             out[t] = mean[:, k]
             out[f"{t}_lo"], out[f"{t}_hi"] = mean[:, k] - Z_PI * std[:, k], mean[:, k] + Z_PI * std[:, k]
+        return out
+
+
+def thin_airfoil_cl(rows: list[dict]) -> np.ndarray:
+    return 2 * np.pi * np.radians([r["aoa"] - r["alpha0_thin_deg"] for r in rows])
+
+
+class Residual:
+    """얇은 익형 이론 CL = 2π(α − α0)과의 차이만 학습한다 (개선 실험: 처음 보는 캠버로의 외삽).
+
+    캠버에 따른 CL 이동은 α0가 설명하므로, 모델은 캠버 범위 밖에서도 크게 변하지 않는 보정분만 배운다.
+    """
+
+    def __init__(self, inner):
+        self.inner, self.name = inner, inner.name
+
+    @staticmethod
+    def _shift(rows):
+        return [dict(r, cl=r["cl"] - b) for r, b in zip(rows, thin_airfoil_cl(rows))]
+
+    def fit(self, train, val, cols, weights) -> None:
+        self.inner.fit(self._shift(train), self._shift(val), cols, weights)
+        self.history = getattr(self.inner, "history", None)
+
+    def refit(self, rows, weights) -> None:
+        self.inner.refit(self._shift(rows), weights)
+
+    def predict(self, rows):
+        out, b = self.inner.predict(rows), thin_airfoil_cl(rows)
+        for k in ("cl", "cl_lo", "cl_hi"):
+            if k in out:
+                out[k] = out[k] + b
         return out
 
 
@@ -231,6 +287,42 @@ def apply_conformal(preds: dict[str, np.ndarray], factors: dict[str, float]) -> 
     for t, q in factors.items():
         mid, half = (preds[f"{t}_hi"] + preds[f"{t}_lo"]) / 2, (preds[f"{t}_hi"] - preds[f"{t}_lo"]) / 2
         out[f"{t}_lo"], out[f"{t}_hi"] = mid - q * half, mid + q * half
+    return out
+
+
+MIN_REGIME_N = 10   # 90% 분위수가 최댓값(배수 = 최대 점수)이 되지 않는 최소 표본 수. 이보다 적으면 전체 배수를 쓴다
+
+
+def predicted_regimes(rows: list[dict], cl: np.ndarray, window: float) -> np.ndarray:
+    """모델이 예측한 CL 곡선의 최대 받음각으로 정한 유동 구간 (attached / near_stall / post_stall).
+
+    CFD 정답의 구간(flow_regime)은 새 형상에서는 알 수 없으므로, 보정 그룹은 같은 규칙을 예측 CL에 적용해 정한다.
+    """
+    tmp = [{"shape": r["shape"], "reynolds": r["reynolds"], "aoa": r["aoa"], "cl": float(c), "conv_state": "p"}
+           for r, c in zip(rows, cl)]
+    mark_near_stall(tmp, window, {"p"})
+    return np.array([flow_regime(t) for t in tmp])
+
+
+def regime_conformal_factors(rows: list[dict], preds: dict[str, np.ndarray], window: float) -> dict[str, dict]:
+    """유동 구간(예측 기준)별 conformal 배수 (Mondrian conformal). "all"은 표본이 부족한 구간의 대체값."""
+    reg = predicted_regimes(rows, preds["cl"], window)
+    out = {"all": conformal_factors(rows, preds)}
+    for g in np.unique(reg):
+        m = reg == g
+        if m.sum() >= MIN_REGIME_N:
+            out[str(g)] = conformal_factors([r for r, k in zip(rows, m) if k], {k: v[m] for k, v in preds.items()})
+    return out
+
+
+def apply_regime_conformal(rows: list[dict], preds: dict[str, np.ndarray], factors: dict[str, dict],
+                           window: float) -> dict[str, np.ndarray]:
+    reg = predicted_regimes(rows, preds["cl"], window)
+    out = {k: v.copy() for k, v in preds.items()}
+    for g in np.unique(reg):
+        m = reg == g
+        for k, v in apply_conformal({k: v[m] for k, v in preds.items()}, factors.get(str(g), factors["all"])).items():
+            out[k][m] = v
     return out
 
 
@@ -336,17 +428,33 @@ def _split_rows(rows: list[dict], ml: MLConfig, opts: TrainOptions) -> dict[str,
     }
 
 
+def _weights(rows: list[dict], opts: TrainOptions) -> np.ndarray:
+    w = np.array([opts.stall_weight if r["near_stall"] else 1.0 for r in rows])
+    if opts.noise_scale > 0:
+        w = w / (1 + np.array([float(r.get("conv_cl_std") or 0) for r in rows]) / opts.noise_scale)
+    return w
+
+
 def train(cfg: ProjectConfig, opts: TrainOptions) -> dict:
     ml = MLConfig.from_dict(cfg.ml)
     rows = load_dataset(dataset_dir(cfg) / "dataset.csv")
     if not rows:
         raise ConfigError("데이터셋이 비어 있습니다 (완료된 케이스가 없음).")
     cols = feature_columns(rows, opts.features)
+    if opts.residual:
+        for r in rows:
+            r["aoa_eff"] = r["aoa"] - r["alpha0_thin_deg"]
+        cols = cols + ["aoa_eff"]
+    if opts.geom:
+        missing = [c for c in GEOM_COLUMNS if c not in rows[0]]
+        if missing:
+            raise ConfigError(f"데이터셋에 {', '.join(missing)} 열이 없습니다. afs dataset을 다시 실행하세요.")
+        cols = cols + list(GEOM_COLUMNS)
     parts = _split_rows(rows, ml, opts)
     train_rows, val_rows, eval_rows = parts["train"], parts["val"], parts["eval"]
     if not train_rows or not val_rows:
         raise ConfigError(f"학습/검증 케이스가 부족합니다 (train {len(train_rows)}, val {len(val_rows)}).")
-    weights = np.array([opts.stall_weight if r["near_stall"] else 1.0 for r in train_rows])
+    weights = _weights(train_rows, opts)
 
     name = opts.name or f"{opts.features}_h{'x'.join(map(str, opts.hidden))}"
     out_dir = cfg.output_dir / ML_DIR / name
@@ -360,12 +468,21 @@ def train(cfg: ProjectConfig, opts: TrainOptions) -> dict:
     metrics, predictions, extra = [], {}, {}
     for m in opts.models:
         model = makers[m]()
+        if opts.residual and m != "baseline":
+            model = Residual(model)
         model.fit(train_rows, val_rows, cols, weights)
+        # ponytail: 검증 세트는 조기 종료에도 쓰여 보정이 약간 낙관적일 수 있음. 엄밀히 하려면 보정용 분할을 따로 둘 것
+        vp = model.predict(val_rows)   # conformal 배수는 재학습 전 모델(val을 보지 않은 모델)로 구한다
+        if opts.refit and hasattr(model, "refit"):
+            model.refit(train_rows + val_rows, _weights(train_rows + val_rows, opts))
         preds = model.predict(eval_rows)
-        if f"{TARGETS[0]}_lo" in preds:
-            # ponytail: 검증 세트는 조기 종료에도 쓰여 보정이 약간 낙관적일 수 있음. 엄밀히 하려면 보정용 분할을 따로 둘 것
-            factors = conformal_factors(val_rows, model.predict(val_rows))
-            preds = apply_conformal(preds, factors)
+        if f"{TARGETS[0]}_lo" in preds and opts.conformal != "none":
+            if opts.conformal == "regime":
+                factors = regime_conformal_factors(val_rows, vp, ml.near_stall_window)
+                preds = apply_regime_conformal(eval_rows, preds, factors, ml.near_stall_window)
+            else:
+                factors = conformal_factors(val_rows, vp)
+                preds = apply_conformal(preds, factors)
             extra.setdefault("conformal_factors", {})[m] = factors
         predictions[m] = preds
         entries = evaluate(eval_rows, preds, m, usable, ml.seed) + count_only(parts["diverged"], m)
@@ -396,3 +513,81 @@ def train(cfg: ProjectConfig, opts: TrainOptions) -> dict:
     diverged = {s: sum(1 for r in parts["diverged"] if r["eval_split"] == s) for s in EVAL_SPLITS}
     return {"dir": out_dir, "metrics": metrics, "n_train": len(train_rows), "n_val": len(val_rows),
             "features": cols, "moved": parts["moved"], "diverged": diverged}
+
+
+# ---------------------------------------------------------------- 실행 간 앙상블
+
+def _ensemble_preds(members: list[dict], idx: list[int]) -> dict[str, np.ndarray]:
+    """멤버 예측의 평균. 구간은 멤버 구간 끝점의 평균 (각 멤버의 보정을 그대로 물려받음)."""
+    return {k: np.mean([members[i][k] for i in idx], axis=0) for k in members[idx[0]]}
+
+
+def _val_score(rows: list[dict], preds: dict, val_mask: np.ndarray) -> float:
+    """선택 기준: 검증 세트 MAE(CL) + MAE(log10 CD)."""
+    return float(sum(np.mean(np.abs(preds[t][val_mask] - np.array([r[t] for r in rows])[val_mask])) for t in TARGETS))
+
+
+def ensemble(cfg: ProjectConfig, runs: list[str], model: str = "mlp", select: bool = False,
+             name: str | None = None) -> dict:
+    """여러 학습 결과(runs/ml/<이름>/predictions.csv)의 예측을 평균해 평가한다 (afs ensemble).
+
+    select면 검증 세트 점수로 앞으로 선택(greedy forward selection)한다: 빈 집합에서 시작해 검증 점수를
+    가장 많이 낮추는 실행을 하나씩 더하고, 더 나아지지 않으면 멈춘다. test·test_ood는 선택에 쓰지 않는다.
+    --refit으로 만든 실행은 val이 학습 데이터라 선택에 넣으면 안 된다.
+    """
+    ml = MLConfig.from_dict(cfg.ml)
+    rows = load_dataset(dataset_dir(cfg) / "dataset.csv")
+    by_case = {r["case"]: r for r in rows}
+    preds_csv = []
+    for run in runs:
+        path = cfg.output_dir / ML_DIR / run / "predictions.csv"
+        if not path.is_file():
+            raise ConfigError(f"결과가 없습니다: {path}")
+        info = json.loads((path.parent / "run.json").read_text(encoding="utf-8"))
+        if select and info["options"].get("refit"):
+            raise ConfigError(f"{run}은 --refit 실행이라 val로 고를 수 없습니다.")
+        if info.get("ood_shapes_moved_to_train"):
+            raise ConfigError(f"{run}은 test_ood 일부를 학습에 썼습니다. 같은 평가 케이스가 아니라 섞을 수 없습니다.")
+        import csv
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            preds_csv.append({r["case"]: r for r in csv.DictReader(f)})
+    cases = [c for c in preds_csv[0] if all(c in p for p in preds_csv) and c in by_case]
+    eval_rows = [dict(by_case[c], eval_split=by_case[c]["split"]) for c in cases]
+    keys = [k[len(model) + 1:] for k in next(iter(preds_csv[0].values())) if k.startswith(f"{model}_")]
+    if not keys:
+        raise ConfigError(f"predictions.csv에 {model}_* 열이 없습니다.")
+    members = [{k: np.array([float(p[c][f"{model}_{k}"]) for c in cases]) for k in keys} for p in preds_csv]
+
+    usable = set(ml.train_states)
+    val_mask = np.array([r["split"] == "val" and r["conv_state"] in usable for r in eval_rows])
+    scores = {run: _val_score(eval_rows, m, val_mask) for run, m in zip(runs, members)}
+    chosen = list(range(len(runs)))
+    if select:
+        chosen, best = [], math.inf
+        while True:
+            cand = [(_val_score(eval_rows, _ensemble_preds(members, chosen + [i]), val_mask), i)
+                    for i in range(len(runs)) if i not in chosen]
+            if not cand or min(cand)[0] >= best - 1e-6:
+                break
+            best, pick = min(cand)
+            chosen.append(pick)
+    preds = _ensemble_preds(members, chosen)
+    picked = [runs[i] for i in chosen]
+    metrics = evaluate([r for r in eval_rows if r["conv_state"] in usable],
+                       {k: v[[r["conv_state"] in usable for r in eval_rows]] for k, v in preds.items()},
+                       "ensemble", usable, ml.seed)
+
+    out_dir = cfg.output_dir / ML_DIR / (name or "ensemble")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    from .dataset import _write_csv
+    _write_csv(out_dir / "metrics.csv", metrics)
+    _write_csv(out_dir / "predictions.csv", [
+        {**{k: r[k] for k in ("case", "shape", "family", "eval_split", "aoa", "reynolds", "conv_state",
+                              "near_stall", "aoa_clmax", "cl", "log10_cd")},
+         **{f"ensemble_{k}": float(v[i]) for k, v in preds.items()}} for i, r in enumerate(eval_rows)])
+    (out_dir / "run.json").write_text(json.dumps({
+        "ensemble_of": picked, "candidates": runs, "model": model, "select": select,
+        "val_score_each": scores, "val_score": _val_score(eval_rows, preds, val_mask),
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"dir": out_dir, "metrics": metrics, "chosen": picked, "scores": scores,
+            "val_score": _val_score(eval_rows, preds, val_mask)}

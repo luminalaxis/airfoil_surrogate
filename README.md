@@ -136,7 +136,7 @@ afs edge-cases          # 경계 사례 10개 + 사례별 그래프 → runs/ml/
 | `lgbm` | LightGBM. 목표별 평균 모델 + 분위 회귀(5%, 95%) → 90% 예측 구간. 검증 손실로 조기 종료 |
 | `mlp` | PyTorch MLP(SiLU), 시드만 다른 5개 앙상블. 평균 = 예측, 앙상블 표준편차 × 1.645 → 90% 예측 구간 |
 
-`lgbm`과 `mlp`의 예측 구간은 검증 세트로 폭을 보정합니다(split conformal). 점수 \|정답 − 구간 중심\| / 구간 반폭의 90% 분위수를 배수로 구간을 넓히거나 좁히고, 배수는 `run.json`의 `conformal_factors`에 남습니다. 보정 전에는 앙상블 표준편차가 모델 간 불일치만 반영해 포함률이 50~70%에 그쳤습니다. 검증 세트와 분포가 같은 `test`에서는 90% 근처가 되지만, 처음 보는 형상(`test_ood`)에서는 보장되지 않으므로 그 포함률이 곧 분석 결과입니다.
+기본(`--conformal none`)은 기획서대로 LightGBM 분위 회귀·MLP 앙상블 구간을 그대로 쓰고 그 포함률을 보고합니다. 추가 분석으로 `--conformal global`이면 `lgbm`과 `mlp`의 예측 구간을 검증 세트로 보정합니다(split conformal). 점수 \|정답 − 구간 중심\| / 구간 반폭의 90% 분위수를 배수로 구간을 넓히거나 좁히고, 배수는 전체에서 하나를 구합니다. `--conformal regime`이면 유동 구간(attached / near_stall / post_stall)마다 따로 구하고(Mondrian conformal), `run.json`의 `conformal_factors`에 구간별로 남습니다. 구간은 CFD 정답이 아니라 모델이 예측한 CL 곡선의 최대 받음각으로 정하므로 새 형상에도 그대로 쓸 수 있습니다. 검증 세트에 표본이 10개 미만인 구간은 전체 배수(`all`)를 씁니다. 보정 전에는 앙상블 표준편차가 모델 간 불일치만 반영해 포함률이 50~70%에 그쳤습니다. 검증 세트와 분포가 같은 `test`에서는 90% 근처가 되지만, 처음 보는 형상(`test_ood`)에서는 보장되지 않으므로 그 포함률이 곧 분석 결과입니다.
 
 `metrics.csv`에는 모델 × 분할(`val`, `test`, `test_ood`) × 조건마다 표본 수(`n`, `n_shapes`), `mae_cl`, `mae_log10_cd`, 90% 예측 구간 폭(`width90_*`)과 실제 포함률(`cover90_*`)이 들어가고, MAE와 포함률마다 **형상 단위 부트스트랩 95% 신뢰구간**(`*_lo95`, `*_hi95`)이 붙습니다. 같은 형상의 받음각·Re 케이스는 서로 독립이 아니므로 케이스가 아니라 형상을 복원 추출(2,000회)해 구간을 구합니다.
 조건은 `all`(학습에 쓰는 수렴 상태 전체), 유동 구간 `attached`(CL 최대 받음각 − 창보다 작은 받음각, 부착 유동)·`near_stall`(CL 최대 받음각 ± 창)·`post_stall`(+ 창보다 큰 받음각, 실속 후 박리 유동), `state=converged/oscillating`(수렴 상태별)이고, `state=diverged`는 건수(`n`)만 있습니다. 유동 구간은 CFD 정답(CL 최대 받음각)을 알아야 정해지므로 평가 조건으로만 쓰고 모델 입력에는 넣지 않습니다.
@@ -152,6 +152,11 @@ afs edge-cases          # 경계 사례 10개 + 사례별 그래프 → runs/ml/
 | 실험 2: MLP 은닉층 크기 3단계 | `afs train --model mlp --hidden 32,32 --name exp2_small` / `--hidden 128,128,128 --name exp2_large` | `afs compare cst16_h64x64 exp2_small exp2_large --model mlp` |
 | 개선 1: 실속 부근 학습 비중 | `afs train --stall-weight 3 --name imp_stall3` | `afs compare cst16_h64x64 imp_stall3 --model lgbm mlp` |
 | 개선 2: 처음 보는 계열 일부 학습 | `afs train --ood-train-fraction 0.3 --name imp_ood30` | `afs compare cst16_h64x64 imp_ood30 --model lgbm mlp` |
+| 개선 3: 얇은 익형 이론과의 차이 학습 (`--residual`, 입력에 α−α0 추가) | `afs train --residual --name imp_resid` | `afs compare cst16_h64x64 imp_resid --model lgbm mlp` |
+| 개선 4: 형상 물리량 입력 (`--geom`: 최대 두께·캠버와 그 위치, 뒷전 두께, α0) | `afs train --model mlp --hidden 64,64,64 --features cst8 --geom --conformal regime --name imp_c8geom` | `afs compare cst16_h64x64 imp_c8geom --model mlp` |
+| 개선 5: 실행 간 앙상블 (서로 다른 입력·목표의 MLP를 평균) | 개선 3·4 등 여러 `afs train` | `afs ensemble RUN1 RUN2 ... --name ens` (`--select`: 검증 점수로 앞으로 선택, test는 보지 않음) |
+
+`--refit`은 조기 종료로 정한 에폭 수로 train+val 전체에 MLP를 다시 학습합니다(최종 제출 모델용). 이때 val 지표는 학습 데이터 점수라 의미가 없고, conformal 배수는 재학습 전 모델로 구합니다. `--refit` 실행은 `ensemble --select`에 넣을 수 없습니다.
 
 `[ml]` 설정: `holdout_families`, `split`(3개 비율), `seed`, `near_stall_window`, `train_states`(학습·`all` 조건에 쓰는 수렴 상태, 기본 converged + oscillating), `cst_orders`(면당 계수 수 목록, 기본 `[8, 4]`), `shape_key`(형상 이름 변수, 기본 `airfoil`), `family_key`, `re_key`, `tsst_summary`(Transition SST 결과, 아래 참고).
 

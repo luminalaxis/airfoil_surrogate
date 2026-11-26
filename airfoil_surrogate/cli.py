@@ -267,8 +267,9 @@ def cmd_train(args) -> int:
     cfg = load_config(args.config)
     opts = TrainOptions(models=args.model, features=args.features,
                         hidden=[int(h) for h in args.hidden.split(",") if h],
-                        n_seeds=args.seeds, epochs=args.epochs, stall_weight=args.stall_weight,
-                        ood_train_fraction=args.ood_train_fraction, name=args.name)
+                        n_seeds=args.seeds, seed_offset=args.seed_offset, epochs=args.epochs, stall_weight=args.stall_weight, noise_scale=args.noise_scale,
+                        ood_train_fraction=args.ood_train_fraction, conformal=args.conformal,
+                        residual=args.residual, geom=args.geom, refit=args.refit, name=args.name)
     r = train(cfg, opts)
     print(f"학습 케이스 {r['n_train']}개, 검증 {r['n_val']}개, 입력 {len(r['features'])}개 ({opts.features} + {' + '.join(c for c in r['features'] if not c.startswith(opts.features))})")
     if r["moved"]:
@@ -286,6 +287,25 @@ def cmd_train(args) -> int:
         print("\n발산(diverged) 케이스는 학습·평가에서 빼고 건수만 보고: "
               + ", ".join(f"{s} {n}" for s, n in r["diverged"].items()))
     print(f"\n결과: {r['dir']}  (metrics.csv: 수렴 상태별 포함, predictions.csv, run.json)")
+    return 0
+
+
+def cmd_ensemble(args) -> int:
+    from .learn import PI_TAG, ensemble
+
+    cfg = load_config(args.config)
+    r = ensemble(cfg, args.runs, args.model, args.select, args.name)
+    print("검증 점수 (MAE CL + MAE log10CD, 낮을수록 좋음):")
+    for run, sc in sorted(r["scores"].items(), key=lambda x: x[1]):
+        print(f"  {sc:.4f}  {run}{'  ← 선택' if run in r['chosen'] else ''}")
+    print(f"앙상블 {len(r['chosen'])}개 → 검증 점수 {r['val_score']:.4f}")
+    print(f"\n{'split':<10}{'condition':<12}{'n':>6}  {'MAE CL [95% CI]':<27}{'MAE log10CD [95% CI]':<27}"
+          f"{'PI' + PI_TAG + ' cover [95% CI]':<20}")
+    for m in r["metrics"]:
+        if not m["condition"].startswith("state="):
+            print(f"{m['split']:<10}{m['condition']:<12}{m['n']:>6}  {_ci(m, 'mae_cl', '.3f'):<27}"
+                  f"{_ci(m, 'mae_log10_cd', '.3f'):<27}{_ci(m, f'cover{PI_TAG}_cl', '.2f'):<20}")
+    print(f"\n결과: {r['dir']}")
     return 0
 
 
@@ -413,12 +433,28 @@ def main(argv=None) -> int:
     p.add_argument("--features", default="cst16", help="형상 특성: cst16(면당 8개) 또는 cst8(면당 4개)")
     p.add_argument("--hidden", default="64,64", help="MLP 은닉층 크기 (예: 32,32 / 128,128,128)")
     p.add_argument("--seeds", type=int, default=5, help="MLP 앙상블 시드 수")
+    p.add_argument("--seed-offset", type=int, default=0, help="MLP 시드 시작값 (시드 민감도 확인용)")
     p.add_argument("--epochs", type=int, default=2000, help="MLP 최대 에폭 (검증 손실로 조기 종료)")
+    p.add_argument("--noise-scale", type=float, default=0.0, help="진동 라벨 가중치 기준 CL 표준편차 (0 = 끔, 개선 실험)")
     p.add_argument("--stall-weight", type=float, default=1.0, help="실속 부근 학습 케이스 가중치 (개선 실험)")
     p.add_argument("--ood-train-fraction", type=float, default=0.0,
                    help="처음 보는 형상(test_ood) 중 학습에 추가할 비율 (개선 실험)")
+    p.add_argument("--residual", action="store_true",
+                   help="얇은 익형 이론 CL과의 차이를 학습, 입력에 α−α0 추가 (개선 실험: 처음 보는 형상)")
+    p.add_argument("--conformal", default="none", choices=["none", "global", "regime"],
+                   help="예측 구간 보정 (추가 분석): none=기획서 그대로, global=검증 세트 배수, regime=유동 구간별 배수")
+    p.add_argument("--geom", action="store_true",
+                   help="형상 물리량(두께·캠버와 그 위치, 뒷전 두께, 얇은 익형 α0)을 입력에 추가")
+    p.add_argument("--refit", action="store_true",
+                   help="MLP를 조기 종료 에폭 수로 train+val 전체에 다시 학습 (최종 모델용, val 지표는 무의미)")
     p.add_argument("--name", help="결과 폴더 이름 (기본: 특성_은닉층)")
     p.set_defaults(func=cmd_train)
+    p = sub.add_parser("ensemble", help="여러 학습 결과의 예측을 평균해 평가 (--select: 검증 세트로 골라 섞기)")
+    p.add_argument("runs", nargs="+", metavar="RUN", help="runs/ml/ 아래 결과 폴더 이름")
+    p.add_argument("--model", default="mlp", choices=["lgbm", "mlp"], help="각 실행에서 쓸 모델 (기본: mlp)")
+    p.add_argument("--select", action="store_true", help="검증 세트 점수로 앞으로 선택 (test는 보지 않음)")
+    p.add_argument("--name", help="결과 폴더 이름 (기본: ensemble)")
+    p.set_defaults(func=cmd_ensemble)
     p = sub.add_parser("compare", help="학습 결과끼리 같은 케이스·같은 지표로 비교 (실험 1·2, 개선 실험)")
     p.add_argument("runs", nargs="+", metavar="RUN", help="runs/ml/ 아래 결과 폴더 이름. 첫 번째가 기준")
     p.add_argument("--model", nargs="+", choices=["baseline", "lgbm", "mlp"],

@@ -84,6 +84,26 @@ def test_orthogonal_quality_matches_fluent_definition(tmp_path):
     assert check_msh(tmp_path / "sk.msh")["min_orthogonal_quality"] < 0.3
 
 
+def test_extrude_msh_volume_and_fluent_3d_face_order(tmp_path):
+    from airfoil_surrogate.fluent_msh import extrude_msh
+
+    # 사각형 + 삼각형 혼합 (hex + wedge)
+    nodes = np.array([[0, 0], [1, 0], [0, 1], [1, 1], [2, 0]], float)
+    edges = [(0, 1), (1, 4), (4, 3), (3, 2), (2, 0)]
+    write_msh(tmp_path / "m.msh", nodes, [(0, 1, 3, 2), (1, 4, 3)], [Boundary("wall", "wall", edges)])
+    r = extrude_msh(tmp_path / "m.msh", tmp_path / "m3.msh", 0.1)
+    assert r["volume"] == pytest.approx(1.5 * 0.1)
+    assert r["zones"]["sym"] == 4 and r["cells"] == 2
+    # Fluent 3D: 쓰인 노드 순서의 오른손 법선이 c0 쪽 (반대면 mesh/check가 left-handed, 음수 부피)
+    lines = (tmp_path / "m3.msh").read_text().splitlines()
+    xyz = np.array([[float(v) for v in ln.split()] for ln in lines[lines.index("(10 (1 1 a 1 3)(") + 1:][:10]])
+    sym = next(i for i, ln in enumerate(lines) if ln.startswith("(13 (") and ln.split()[4] == "7")
+    for ln in lines[sym + 1:sym + 5]:  # 앞뒤 면 4개: 법선이 셀(z 가운데) 쪽
+        v = [int(t, 16) for t in ln.split()]
+        p = xyz[np.array(v[1:-2]) - 1]
+        assert np.cross(p[1] - p[0], p[2] - p[0])[2] * (0.05 - p[0, 2]) > 0
+
+
 def test_mesh_worker_uses_fresh_process_per_mesh():
     # gmsh는 한 프로세스 안에서 앞서 만든 메쉬에 따라 같은 설정이어도 셀이 조금씩 달라진다 (지면 모드 실제 크기
     # 메쉬에서 73,452 → 73,454 → 73,406). 형상마다 새 프로세스를 써야 순서·동시 개수·분담과 관계없이 재현된다.

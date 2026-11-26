@@ -1,5 +1,11 @@
 # 단일 익형 양항계수 데이터셋 (인공지능개론 텀프로젝트: CFD 없이 CL/CD를 예측하는 회귀 모델)
-#   형상 120개 (NACA 4자리 60 + UIUC 50 + high_camber 10) × 받음각 12개 × Re 1개 = 1,440 케이스
+#   형상 217개 (NACA 4자리 60 + UIUC 50 + high_camber 10 + naca4_hc 27 + uiuc_hc 30 + uiuc_al 40) × 받음각 12개 × Re 1개 = 2,604 케이스
+#   naca4_hc: 캠버 7~9% NACA 27개 (개선 실험: 학습 캠버 범위를 test_ood 쪽으로 넓힘, 2026-11-19 추가)
+#   uiuc_hc: 캠버 4~6.3%, 최대 캠버 위치 0.35c 이상인 UIUC 30개 (형상 스타일 다양화, CST 공간에서 고르게 고름.
+#            test_ood 10개의 변형·CST 거리가 가까운 형상은 제외, 2026-11-19 추가)
+#   uiuc_al: 능동 학습으로 고른 UIUC 40개 (2026-11-22 추가). MLP 앙상블(10개) 예측의 표준편차가 큰 형상 순으로,
+#            학습 형상의 CST 범위 안 · 두께 6~20% · 캠버 ≤ 6.3% · test_ood와 CST 거리가 먼 형상만, 서로 겹치지 않게 고름.
+#            불확실한 형상 위주라 평가가 치우치지 않도록 split.json에서 전부 train으로 둠
 #   Fluent 2D 정상 상태, k-ω SST, 자유류 (원형 영역 반지름 50c: 뒤쪽 ±60° = outlet, 나머지 = inlet)
 #
 #   afs fetch-airfoils   UIUC 좌표 파일 내려받기 (airfoils/*.dat)
@@ -16,7 +22,7 @@
 name = "airfoil_dataset"
 template = "journal.jou"
 output_dir = "runs"
-max_parallel = 4             # 동시에 돌릴 케이스 수 (코어 20개, 케이스당 4프로세스 → 16코어 사용)
+max_parallel = 4       # 동시에 돌릴 케이스 수 (코어 20개, 케이스당 4프로세스 → 16코어 사용)
 # 팀원 4명 분담: 각자 afs run --part K/4 (K = 1~4). 형상 30개씩 360 케이스.
 #   끝나면 각자의 runs/<형상>/ 폴더를 한 runs/ 에 모은 뒤 collect → dataset
 
@@ -85,7 +91,7 @@ holdout_families = ["high_camber"]  # 학습에서 통째로 빼고 최종 평�
 split = [0.70, 0.15, 0.15]          # 나머지 형상의 학습 / 검증 / 최종 평가 비율 (형상 단위, family별 층화)
 seed = 2026
 near_stall_window = 2.0             # 실속 부근 = 형상·Re별 CL 최대 받음각 ± 2°
-train_states = ["converged", "oscillating"]  # 학습에 쓸 수렴 상태 (diverged는 학습·평가에서 빼고 건수만 보고)
+train_states = ["converged"]  # 학습에 쓸 수렴 상태 (diverged는 학습·평가에서 빼고 건수만 보고)
 # Transition SST로 다시 푼 케이스 (docs/FLUENT_BASE_CASE_AIRFOIL.md 맨 아래). 지정하면 dataset에 SST와의 차이 열이
 # 붙고, edge-cases가 난류 모델에 따라 정답이 크게 달라지는 사례를 고름. 학습에는 쓰지 않음
 # tsst_summary = "runs_tsst/summary.csv"

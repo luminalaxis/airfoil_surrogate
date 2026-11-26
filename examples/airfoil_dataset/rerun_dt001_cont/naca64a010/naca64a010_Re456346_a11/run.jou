@@ -1,0 +1,7 @@
+; 이어서 계산: rerun_dt001 에서 1500회 후 저장한 결과를 읽어 반복을 더 돌림 (스텝 0.01, 잔차 기준은 저장된 설정 그대로)
+/file/start-transcript "transcript.txt"
+/file/read-case-data "C:/Users/yunse/OneDrive/Desktop/artifitial intelligence/airfoil_surrogate/examples/airfoil_dataset/rerun_dt001/naca64a010/naca64a010_Re456346_a11/result.cas.h5"
+/solve/report-files/edit "coef-rfile" file-name "coef-rfile.out" q
+/solve/iterate 3500
+/file/stop-transcript
+/exit yes

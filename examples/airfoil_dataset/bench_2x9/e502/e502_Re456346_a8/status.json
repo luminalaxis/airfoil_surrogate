@@ -1,0 +1,15 @@
+{
+  "state": "failed",
+  "command": [
+    "C:\\Program Files\\ANSYS Inc\\v261\\fluent\\ntbin\\win64\\fluent.exe",
+    "2ddp",
+    "-t2",
+    "-i",
+    "run.jou",
+    "-g",
+    "-wait"
+  ],
+  "returncode": 2,
+  "message": "종료 코드 2",
+  "elapsed_sec": 11.5
+}

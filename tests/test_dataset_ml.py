@@ -128,8 +128,8 @@ def test_csv_keeps_zero_padded_naca_codes():
 def test_airfoil_dataset_example_config():
     cfg = load_config(EXAMPLE)
     cases = build_cases(cfg)
-    assert len(cases) == 120 * 12
-    assert len({c.mesh.name for c in cases}) == 120          # 형상당 메쉬 1개 (받음각·Re 공유)
+    assert len(cases) == 217 * 12
+    assert len({c.mesh.name for c in cases}) == 217          # 형상당 메쉬 1개 (받음각·Re 공유)
     assert all(c.mesh.settings.reynolds == 456346 for c in cases)  # Re 1개 (22.22 m/s)
     assert all(c.mesh.settings.farfield_shape == "circle" and c.mesh.settings.farfield_split for c in cases)
     c = next(c for c in cases if c.name == "naca2412_Re456346_a4")
@@ -139,11 +139,11 @@ def test_airfoil_dataset_example_config():
     fams = {c.params["airfoil"]: c.params["family"] for c in cases}
     assert sum(1 for f in fams.values() if f == "high_camber") == 10
     split = assign_splits(fams, ml)
-    assert sum(1 for v in split.values() if v == "train") == 77  # (60 + 50) × 0.7
+    assert sum(1 for v in split.values() if v == "train") == 145  # family별 70% (high_camber 제외)
     # 팀원 4명 분담: 형상 단위로 겹치지 않게 나뉨
     parts = [partition_cases(cases, f"{k}/4") for k in range(1, 5)]
     assert sum(len(p) for p in parts) == len(cases)
-    assert [len(p) for p in parts] == [360] * 4
+    assert [len(p) for p in parts] == [660, 648, 648, 648]
     meshes = [{c.mesh.name for c in p} for p in parts]
     assert all(not (meshes[i] & meshes[j]) for i in range(4) for j in range(i + 1, 4))
 
@@ -395,6 +395,21 @@ def test_dataset_and_training_workflow(tmp_path, capsys):
     assert ood["n_shapes"] == "1" and ood["reference"] == "t16/baseline"
     assert float(ood["d_mae_cl"]) == 0   # 이론식 CL은 학습 데이터와 무관
 
+    # 개선: 형상 물리량 입력 + train+val 재학습
+    assert main(["-c", str(cfg_path), "train", "--model", "mlp", "--seeds", "2", "--epochs", "200",
+                 "--geom", "--refit", "--name", "g"]) == 0
+    run = json.loads((tmp_path / "runs" / "ml" / "g" / "run.json").read_text(encoding="utf-8"))
+    assert {"camber", "camber_x", "thickness_x"} <= set(run["features"]) and run["options"]["refit"]
+    assert all(h["best_epoch"] >= 1 for h in run["mlp_members"])
+    # 실행 간 앙상블: 검증 점수로 고르면 고른 조합의 검증 점수가 어느 단일 실행보다 나쁘지 않음
+    assert main(["-c", str(cfg_path), "ensemble", "t16", "t8", "--model", "lgbm", "--select", "--name", "ens"]) == 0
+    ens = json.loads((tmp_path / "runs" / "ml" / "ens" / "run.json").read_text(encoding="utf-8"))
+    assert ens["ensemble_of"] and ens["val_score"] <= min(ens["val_score_each"].values()) + 1e-9
+    assert (tmp_path / "runs" / "ml" / "ens" / "metrics.csv").is_file()
+    # 재학습 실행은 val이 학습 데이터라 선택에 못 씀, test_ood를 학습에 쓴 실행은 섞지 못함
+    assert main(["-c", str(cfg_path), "ensemble", "t16", "g", "--select"]) == 2
+    assert main(["-c", str(cfg_path), "ensemble", "t16", "ood", "--model", "lgbm"]) == 2
+
     # 경계 사례 10개
     capsys.readouterr()
     assert main(["-c", str(cfg_path), "edge-cases", "--run", "t16"]) == 0
@@ -443,6 +458,32 @@ def test_conformal_factors_reach_target_coverage():
     _, test_preds, y = sample(5000)
     out = apply_conformal(test_preds, q)
     assert 0.88 < np.mean((y >= out["cl_lo"]) & (y <= out["cl_hi"])) < 0.93
+
+
+def test_regime_conformal_widens_only_stall_intervals():
+    from airfoil_surrogate.learn import apply_regime_conformal, predicted_regimes, regime_conformal_factors
+    rng = np.random.default_rng(0)
+    aoa = np.arange(0.0, 22.0, 2.0)                       # 예측 CL 최대 = 12° → 10~14 near, 16~ post
+    cl_curve = np.where(aoa <= 12, 0.1 * aoa, 1.2 - 0.05 * (aoa - 12))
+    rows, cl = [], []
+    for s in range(30):
+        for a, c in zip(aoa, cl_curve):
+            noise = 0.05 if a < 10 else 0.5               # 실속 부근·이후만 오차가 큼
+            rows.append({"shape": f"s{s}", "reynolds": 1e6, "aoa": a, "cl": c + rng.normal(0, noise), "log10_cd": 0.0})
+            cl.append(c)
+    cl = np.array(cl)
+    reg = predicted_regimes(rows, cl, 2.0)
+    assert list(reg[:11]) == ["attached"] * 5 + ["near_stall"] * 3 + ["post_stall"] * 3
+    ones = np.ones_like(cl)
+    preds = {"cl": cl, "cl_lo": cl - 0.1 * ones, "cl_hi": cl + 0.1 * ones,
+             "log10_cd": 0 * ones, "log10_cd_lo": -ones, "log10_cd_hi": ones}
+    q = regime_conformal_factors(rows, preds, 2.0)
+    assert q["post_stall"]["cl"] > 5 * q["attached"]["cl"]
+    out = apply_regime_conformal(rows, preds, q, 2.0)
+    y = np.array([r["cl"] for r in rows])
+    for g in ("attached", "near_stall", "post_stall"):
+        m = reg == g
+        assert np.mean((y[m] >= out["cl_lo"][m]) & (y[m] <= out["cl_hi"][m])) >= 0.88
 
 
 def test_shape_bootstrap_ci_and_pairing():
@@ -513,3 +554,26 @@ def test_tiny_trailing_edge_gap_is_closed(tmp_path):
     el = load_section("gap.dat", tmp_path, "main")
     assert el.sharp_te
     assert not load_section("2412", tmp_path, "main").sharp_te  # 표준 NACA(뒷전 두께 0.0025c)는 그대로
+
+
+def test_residual_adds_thin_airfoil_cl_back_and_keeps_labels():
+    from airfoil_surrogate.learn import Residual, thin_airfoil_cl
+
+    class Zero:                                     # 차이를 0으로 예측하는 모델 → 결과 = 얇은 익형 이론
+        name = "zero"
+
+        def fit(self, train, val, cols, weights):
+            self.seen = [r["cl"] for r in train]
+
+        def predict(self, rows):
+            z = np.zeros(len(rows))
+            return {"cl": z, "cl_lo": z - 0.1, "cl_hi": z + 0.1, "log10_cd": z}
+
+    rows = [{"aoa": a, "alpha0_thin_deg": -2.0, "cl": 1.0} for a in (0.0, 4.0)]
+    m = Residual(Zero())
+    m.fit(rows, rows, [], np.ones(2))
+    b = thin_airfoil_cl(rows)
+    assert m.inner.seen == pytest.approx(1.0 - b)
+    assert [r["cl"] for r in rows] == [1.0, 1.0]   # 원래 라벨은 그대로 (평가에 씀)
+    out = m.predict(rows)
+    assert out["cl"] == pytest.approx(b) and out["cl_hi"] - out["cl_lo"] == pytest.approx([0.2, 0.2])

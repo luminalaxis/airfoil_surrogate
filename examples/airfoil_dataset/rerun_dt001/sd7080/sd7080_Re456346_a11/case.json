@@ -1,0 +1,18 @@
+{
+  "name": "sd7080_Re456346_a11",
+  "group": "sd7080",
+  "params": {
+    "base_case": "base_airfoil.cas.h5",
+    "turbulence_model": "kw-sst",
+    "chord": 0.3,
+    "iterations": 1500,
+    "airfoil": "sd7080",
+    "main_airfoil": "airfoils/sd7080.dat",
+    "family": "uiuc",
+    "aoa": 11,
+    "reynolds": 456346,
+    "velocity": 22.220014487074828,
+    "mach": 0.06529728903898095,
+    "flow_angle": 11
+  }
+}

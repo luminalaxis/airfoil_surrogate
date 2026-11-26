@@ -182,6 +182,96 @@ def check_msh(path: Path) -> dict:
     }
 
 
+def extrude_msh(src: Path, dst: Path, depth: float, sym_name: str = "sym") -> dict:
+    """2D .msh를 z 방향 한 셀 두께(depth)로 압출한 3D .msh (Fluent GPU 솔버는 3D만 받음).
+
+    앞뒤 면(z=0, z=depth)은 대칭 경계 한 존(sym_name)으로 묶어 준2D 유동이 되게 한다.
+    2D 경계 이름(main, inlet, outlet)은 그대로 유지. 면은 법선 = c0 → c1 방향으로 만들어 부피를 검사한 뒤,
+    파일에는 Fluent 3D 규칙(법선 → c0)에 맞게 노드 순서를 뒤집어 쓴다.
+    """
+    data = read_msh(src)
+    n2 = len(data["nodes"])
+    xy = data["nodes"]
+    nodes = np.vstack([np.column_stack([xy, np.zeros(n2)]), np.column_stack([xy, np.full(n2, depth)])])
+
+    # 셀별 반시계 폴리곤 복원: c0는 n0→n1의 왼쪽이므로 c0 기준 변 n0→n1, c1 기준 변 n1→n0
+    nxt: dict[int, dict[int, int]] = {}
+    for n0, n1, c0, c1, _ in data["faces"]:
+        nxt.setdefault(c0, {})[n0 - 1] = n1 - 1
+        if c1:
+            nxt.setdefault(c1, {})[n1 - 1] = n0 - 1
+    n_cells = len(nxt)
+    polys = []
+    for c in range(1, n_cells + 1):
+        e = nxt[c]
+        start = next(iter(e))
+        poly = [start]
+        while e[poly[-1]] != start:
+            poly.append(e[poly[-1]])
+        polys.append(poly)
+
+    # 옆면: 2D 면 (n0, n1) → 사각형 (n0, n1, n1', n0'). 법선 = d × ẑ = 2D 면 법선과 같음 (c0 → c1)
+    zones = []
+    for zid, idx in data["zones"].items():
+        flist = []
+        for i in idx:
+            n0, n1, c0, c1, _ = data["faces"][i]
+            a, b = n0 - 1, n1 - 1
+            flist.append(((a, b, b + n2, a + n2), c0, c1))
+        zones.append((zid, *data["names"][zid], flist))
+    # 앞뒤 면: 바깥(−ẑ, +ẑ) 방향 법선이 되도록 z=0은 시계, z=depth는 반시계
+    caps = [(tuple(reversed(p)), c, 0) for c, p in enumerate(polys, start=1)]
+    caps += [(tuple(n + n2 for n in p), c, 0) for c, p in enumerate(polys, start=1)]
+    zones.append((max(data["zones"]) + 1, "symmetry", sym_name, caps))
+
+    faces = [f for z in zones for f in z[3]]
+    vol = _cell_volumes(nodes, faces, n_cells)
+    if (vol <= 0).any():
+        raise ValueError(f"압출 메쉬에 부피가 0 이하인 셀 {(vol <= 0).sum()}개 (면 방향 오류)")
+
+    types = [6 if len(p) == 3 else 4 for p in polys]  # 6 = wedge, 4 = hex
+    out = ['(0 "airfoil_surrogate 3D extruded mesh")', "(2 3)",
+           f"(10 (0 1 {len(nodes):x} 0 3))",
+           f"(12 (0 1 {n_cells:x} 0))",
+           f"(13 (0 1 {len(faces):x} 0))",
+           f"(10 ({NODE_ZONE:x} 1 {len(nodes):x} 1 3)(",
+           *(f"{x:.12e} {y:.12e} {z:.12e}" for x, y, z in nodes),
+           "))"]
+    if len(set(types)) == 1:
+        out.append(f"(12 ({FLUID_ZONE:x} 1 {n_cells:x} 1 {types[0]:x}))")
+    else:
+        out.append(f"(12 ({FLUID_ZONE:x} 1 {n_cells:x} 1 0)(")
+        out += [" ".join(str(t) for t in types[i:i + 40]) for i in range(0, n_cells, 40)]
+        out.append("))")
+    first = 1
+    for zid, bc, _, flist in zones:
+        last = first + len(flist) - 1
+        out.append(f"(13 ({zid:x} {first:x} {last:x} {BC_TYPES[bc]:x} 0)(")  # 0 = 혼합 면: 줄 앞에 노드 수
+        # Fluent 3D는 오른손 법선이 c0 쪽을 향해야 함 (2D와 반대, mesh/check로 확인) → 노드 순서를 뒤집어 씀
+        out += [f"{len(fn):x} " + " ".join(f"{n + 1:x}" for n in reversed(fn)) + f" {c0:x} {c1:x}"
+                for fn, c0, c1 in flist]
+        out.append("))")
+        first = last + 1
+    out.append(f"(45 ({FLUID_ZONE} fluid fluid)())")
+    out += [f"(45 ({zid} {bc} {name})())" for zid, bc, name, _ in zones]
+    dst.write_text("\n".join(out) + "\n", encoding="ascii")
+    return {"nodes": len(nodes), "cells": n_cells, "faces": len(faces), "volume": float(vol.sum()),
+            "zones": {name: len(fl) for _, _, name, fl in zones}}
+
+
+def _cell_volumes(nodes: np.ndarray, faces: list, n_cells: int) -> np.ndarray:
+    """발산 정리 V = Σ(x̄·A)/3. 면이 평면이면 x̄(노드 평균)로 정확. 법선은 c0 → c1 방향이라고 본다."""
+    vol = np.zeros(n_cells + 1)
+    for fn, c0, c1 in faces:
+        p = nodes[list(fn)]
+        area = 0.5 * sum(np.cross(p[k] - p[0], p[k + 1] - p[0]) for k in range(1, len(p) - 1))
+        flux = p.mean(0) @ area / 3
+        vol[c0] += flux
+        if c1:
+            vol[c1] -= flux
+    return vol[1:]
+
+
 def orthogonal_quality(nodes: np.ndarray, faces: list, n_cells: int) -> np.ndarray:
     """셀별 직교 품질 (Fluent Mesh > Quality의 Orthogonal Quality와 같은 정의, 0~1, 1이 최고).
 

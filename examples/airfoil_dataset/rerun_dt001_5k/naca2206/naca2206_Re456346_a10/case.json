@@ -1,0 +1,18 @@
+{
+  "name": "naca2206_Re456346_a10",
+  "group": "naca2206",
+  "params": {
+    "base_case": "base_airfoil.cas.h5",
+    "turbulence_model": "kw-sst",
+    "chord": 0.3,
+    "iterations": 5000,
+    "airfoil": "naca2206",
+    "main_airfoil": 2206,
+    "family": "naca4",
+    "aoa": 10,
+    "reynolds": 456346,
+    "velocity": 22.220014487074828,
+    "mach": 0.06529728903898095,
+    "flow_angle": 10
+  }
+}

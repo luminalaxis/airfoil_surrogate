@@ -39,6 +39,8 @@ from .results import summarize_case
 DATASET_DIR = "dataset"
 SPLITS = ("train", "val", "test", "test_ood")
 MAX_FIT_ERROR = 0.005  # CST 최대 피팅 오차 경고 기준 [c]
+# 형상 물리량 (dataset.csv에 붙이고, afs train --geom이면 입력에 추가)
+GEOM_COLUMNS = ("thickness", "thickness_x", "camber", "camber_x", "te_thickness", "alpha0_thin_deg")
 
 
 @dataclass
@@ -263,7 +265,7 @@ def build_dataset(cfg: ProjectConfig, cases: list[Case], resplit: bool = False) 
         elif row["state"] != "done" and row["conv_state"] != "diverged":
             row["conv_state"] = "failed"  # 시간 초과·오류·중단: 중간까지의 이력이라 정답으로 쓰지 않음
         row.update({k: v for k, v in info.items()
-                    if k.startswith("cst") or k in ("thickness", "camber", "alpha0_thin_deg", "te_thickness")})
+                    if k.startswith("cst") or k in GEOM_COLUMNS})
         rows.append(row)
     usable = set(ml.train_states)
     mark_near_stall(rows, ml.near_stall_window, usable)

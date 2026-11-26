@@ -1,0 +1,18 @@
+{
+  "name": "e374_Re456346_a11",
+  "group": "e374",
+  "params": {
+    "base_case": "base_airfoil.cas.h5",
+    "turbulence_model": "kw-sst",
+    "chord": 0.3,
+    "iterations": 3500,
+    "airfoil": "e374",
+    "main_airfoil": "airfoils/e374.dat",
+    "family": "uiuc",
+    "aoa": 11,
+    "reynolds": 456346,
+    "velocity": 22.220014487074828,
+    "mach": 0.06529728903898095,
+    "flow_angle": 11
+  }
+}

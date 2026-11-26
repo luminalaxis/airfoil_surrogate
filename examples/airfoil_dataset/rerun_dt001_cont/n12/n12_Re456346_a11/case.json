@@ -1,0 +1,18 @@
+{
+  "name": "n12_Re456346_a11",
+  "group": "n12",
+  "params": {
+    "base_case": "base_airfoil.cas.h5",
+    "turbulence_model": "kw-sst",
+    "chord": 0.3,
+    "iterations": 3500,
+    "airfoil": "n12",
+    "main_airfoil": "airfoils/n12.dat",
+    "family": "uiuc_al",
+    "aoa": 11,
+    "reynolds": 456346,
+    "velocity": 22.220014487074828,
+    "mach": 0.06529728903898095,
+    "flow_angle": 11
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "state": "done",
+  "command": [
+    "C:\\Program Files\\ANSYS Inc\\v261\\fluent\\ntbin\\win64\\fluent.exe",
+    "2ddp",
+    "-t4",
+    "-i",
+    "run.jou",
+    "-g",
+    "-wait"
+  ],
+  "returncode": 0,
+  "message": "",
+  "elapsed_sec": 575.6
+}

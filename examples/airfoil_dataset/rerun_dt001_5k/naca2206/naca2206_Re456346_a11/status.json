@@ -1,0 +1,13 @@
+{
+  "state": "running",
+  "command": [
+    "C:\\Program Files\\ANSYS Inc\\v261\\fluent\\ntbin\\win64\\fluent.exe",
+    "2ddp",
+    "-t4",
+    "-i",
+    "run.jou",
+    "-g",
+    "-wait"
+  ],
+  "started": "2026-11-25 18:46:45"
+}

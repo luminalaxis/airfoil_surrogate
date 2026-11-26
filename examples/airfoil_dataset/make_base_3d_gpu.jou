@@ -1,0 +1,39 @@
+; 3D 준2D 베이스 케이스 (Fluent GPU 솔버 시험용). docs/FLUENT_BASE_CASE_AIRFOIL.md 설정을 TUI로 옮김.
+;   메쉬: runs/_gpu_test/mesh3d.msh (fluent_msh.extrude_msh, 두께 0.01 m, 앞뒤 면 = sym)
+;   실행: fluent 3d -gpu -t1 -i make_base_3d_gpu.jou  (프로젝트 폴더에서)
+/file/start-transcript "runs/_gpu_test/make_base_3d.trn"
+/file/read-case "runs/_gpu_test/mesh3d.msh"
+/mesh/check
+
+/define/models/viscous/kw-sst? yes
+
+/define/named-expressions/add "speed" definition "22.22 [m/s]" q
+/define/named-expressions/add "alpha" definition "4 [deg]" q
+
+; inlet: Components, X = speed*cos(alpha), Y = speed*sin(alpha), Z = 0, 난류 0.1 %, 점성비 10
+/define/boundary-conditions/velocity-inlet inlet no yes yes no 0 yes no "speed * cos(alpha)" no "speed * sin(alpha)" no 0 no no yes 0.1 10
+; outlet: 게이지 압력 0, 역류 난류 = inlet과 같게
+/define/boundary-conditions/pressure-outlet outlet yes no 0 no yes no no yes 0.1 10 yes no no no
+
+; Coupled (24). 이산화는 기본값이 이미 2차 (pressure 12, mom·k·omega 1). 의사 시간 메뉴는 Coupled 선택 후 생김
+/solve/set/p-v-coupling 24
+; GPU 솔버는 기본이 의사 시간 꺼짐(0, CFL 기반). 1 = Global Time Step 을 켜야 global-time-step-settings 메뉴가 생김
+/solve/set/pseudo-time-method/formulation 1
+/solve/set/pseudo-time-method/global-time-step-settings yes 1 0.05
+/solve/monitors/residual/convergence-criteria 1e-6 1e-6 1e-6 1e-6 1e-6 1e-6
+
+; 리포트 (초기화 전에 정의해야 함: GPU 솔버 제약)
+/solve/report-definitions/add cx drag force-vector 1 0 0 thread-names main () scaled? yes q
+/solve/report-definitions/add cy lift force-vector 0 1 0 thread-names main () scaled? yes q
+; y+ 리포트는 GPU 솔버에서 y-plus 필드를 받지 않아 뺌 ("Field is not available")
+/solve/report-files/add coef-rfile report-defs cx cy () file-name "coef-rfile.out" frequency 1 q
+
+; 기준값: 면적 = 코드 × 두께 (0.3 × 0.01)
+/report/reference-values/area 0.003
+/report/reference-values/length 0.3
+/report/reference-values/density 1.225
+/report/reference-values/velocity 22.22
+
+/file/write-case "base_airfoil_3d_gpu.cas.h5"
+/file/stop-transcript
+/exit yes

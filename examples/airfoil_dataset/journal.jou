@@ -48,7 +48,7 @@
 
 ; 결과 파일은 케이스당 수십 MB라 3,360개 전부 저장하면 디스크가 부족합니다.
 ; 경계 사례 분석용으로 필요한 케이스만 아래 줄의 주석(;)을 풀고 --only 로 다시 돌리세요.
-; /file/write-case-data "result.cas.h5"
+/file/write-case-data "result.cas.h5"
 
 /file/stop-transcript
 /exit yes

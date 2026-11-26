@@ -1,0 +1,18 @@
+{
+  "name": "r140_Re456346_a11",
+  "group": "r140",
+  "params": {
+    "base_case": "base_airfoil.cas.h5",
+    "turbulence_model": "kw-sst",
+    "chord": 0.3,
+    "iterations": 3500,
+    "airfoil": "r140",
+    "main_airfoil": "airfoils/r140.dat",
+    "family": "uiuc_al",
+    "aoa": 11,
+    "reynolds": 456346,
+    "velocity": 22.220014487074828,
+    "mach": 0.06529728903898095,
+    "flow_angle": 11
+  }
+}

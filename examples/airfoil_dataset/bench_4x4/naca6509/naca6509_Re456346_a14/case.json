@@ -1,0 +1,18 @@
+{
+  "name": "naca6509_Re456346_a14",
+  "group": "naca6509",
+  "params": {
+    "base_case": "base_airfoil.cas.h5",
+    "turbulence_model": "kw-sst",
+    "chord": 0.3,
+    "iterations": 600,
+    "airfoil": "naca6509",
+    "main_airfoil": 6509,
+    "family": "naca4",
+    "aoa": 14,
+    "reynolds": 456346,
+    "velocity": 22.220014487074828,
+    "mach": 0.06529728903898095,
+    "flow_angle": 14
+  }
+}

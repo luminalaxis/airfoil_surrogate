@@ -1,0 +1,62 @@
+{
+  "name": "rg15_c0.3",
+  "fingerprint": "097c99fa6ec9",
+  "geometry": {
+    "main_airfoil": "airfoils/rg15.dat",
+    "chord": 0.3
+  },
+  "geometry_info": {
+    "elements": 1,
+    "main_chord": 1.0
+  },
+  "settings": {
+    "chord": 0.3,
+    "reynolds": 456346.0,
+    "y_plus": 1.0,
+    "growth_rate": 1.15,
+    "bl_thickness": 0.02,
+    "surface_cells": 200,
+    "te_cells": 6,
+    "surface_bump": 0.15,
+    "near_size": 0.01,
+    "wake_size": 0.01,
+    "wake_length": 3.0,
+    "wake_angles": [
+      -4,
+      4,
+      10,
+      16
+    ],
+    "farfield_shape": "circle",
+    "farfield_radius": 50,
+    "farfield_size": 5.0,
+    "farfield_split": true,
+    "farfield_outlet_angle": 60,
+    "box_upstream": 20.0,
+    "box_downstream": 40.0,
+    "box_height": 20.0,
+    "box_far_size": 2.0,
+    "min_quality": 0.05,
+    "refine": 1.0,
+    "timeout": 300.0
+  },
+  "first_cell_height_c": 4.874941170516665e-05,
+  "first_cell_height_m": 1.4624823511549996e-05,
+  "bl_thickness_c": 0.02,
+  "bl_layers": 29,
+  "min_quality": 0.4072342741542282,
+  "min_orthogonal_quality": 0.43368466287503166,
+  "cells_oq_below_0.1": 0,
+  "attempts": 1,
+  "nodes": 31927,
+  "cells": 51622,
+  "faces": 83549,
+  "triangles": 39854,
+  "quads": 11768,
+  "zones": {
+    "interior-fluid": 83085,
+    "main": 400,
+    "inlet": 42,
+    "outlet": 22
+  }
+}

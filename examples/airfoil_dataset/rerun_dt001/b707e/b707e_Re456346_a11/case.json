@@ -1,0 +1,18 @@
+{
+  "name": "b707e_Re456346_a11",
+  "group": "b707e",
+  "params": {
+    "base_case": "base_airfoil.cas.h5",
+    "turbulence_model": "kw-sst",
+    "chord": 0.3,
+    "iterations": 1500,
+    "airfoil": "b707e",
+    "main_airfoil": "airfoils/b707e.dat",
+    "family": "uiuc_x2",
+    "aoa": 11,
+    "reynolds": 456346,
+    "velocity": 22.220014487074828,
+    "mach": 0.06529728903898095,
+    "flow_angle": 11
+  }
+}

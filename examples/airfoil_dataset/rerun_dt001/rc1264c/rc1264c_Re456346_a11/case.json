@@ -1,0 +1,18 @@
+{
+  "name": "rc1264c_Re456346_a11",
+  "group": "rc1264c",
+  "params": {
+    "base_case": "base_airfoil.cas.h5",
+    "turbulence_model": "kw-sst",
+    "chord": 0.3,
+    "iterations": 1500,
+    "airfoil": "rc1264c",
+    "main_airfoil": "airfoils/rc1264c.dat",
+    "family": "uiuc_al",
+    "aoa": 11,
+    "reynolds": 456346,
+    "velocity": 22.220014487074828,
+    "mach": 0.06529728903898095,
+    "flow_angle": 11
+  }
+}
