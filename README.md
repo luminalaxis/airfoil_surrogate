@@ -136,7 +136,7 @@ afs edge-cases          # 경계 사례 10개 + 사례별 그래프 → runs/ml/
 | `lgbm` | LightGBM. 목표별 평균 모델 + 분위 회귀(5%, 95%) → 90% 예측 구간. 검증 손실로 조기 종료 |
 | `mlp` | PyTorch MLP(SiLU), 시드만 다른 5개 앙상블. 평균 = 예측, 앙상블 표준편차 × 1.645 → 90% 예측 구간 |
 
-기본(`--conformal none`)은 기획서대로 LightGBM 분위 회귀·MLP 앙상블 구간을 그대로 쓰고 그 포함률을 보고합니다. 추가 분석으로 `--conformal global`이면 `lgbm`과 `mlp`의 예측 구간을 검증 세트로 보정합니다(split conformal). 점수 \|정답 − 구간 중심\| / 구간 반폭의 90% 분위수를 배수로 구간을 넓히거나 좁히고, 배수는 전체에서 하나를 구합니다. `--conformal regime`이면 유동 구간(attached / near_stall / post_stall)마다 따로 구하고(Mondrian conformal), `run.json`의 `conformal_factors`에 구간별로 남습니다. 구간은 CFD 정답이 아니라 모델이 예측한 CL 곡선의 최대 받음각으로 정하므로 새 형상에도 그대로 쓸 수 있습니다. 검증 세트에 표본이 10개 미만인 구간은 전체 배수(`all`)를 씁니다. 보정 전에는 앙상블 표준편차가 모델 간 불일치만 반영해 포함률이 50~70%에 그쳤습니다. 검증 세트와 분포가 같은 `test`에서는 90% 근처가 되지만, 처음 보는 형상(`test_ood`)에서는 보장되지 않으므로 그 포함률이 곧 분석 결과입니다.
+**예측 구간 보정 (기획서 수정으로 추가)**: 기본(`--conformal none`)은 LightGBM 분위 회귀·MLP 앙상블 구간을 그대로 쓰고 그 포함률을 보고합니다. `--conformal global`이면 `lgbm`과 `mlp`의 예측 구간을 검증 세트로 보정합니다(split conformal). 점수 \|정답 − 구간 중심\| / 구간 반폭의 90% 분위수를 배수로 구간을 넓히거나 좁히고, 배수는 전체에서 하나를 구합니다. `--conformal regime`이면 유동 구간(attached / near_stall / post_stall)마다 따로 구하고(Mondrian conformal), `run.json`의 `conformal_factors`에 구간별로 남습니다. 구간은 CFD 정답이 아니라 모델이 예측한 CL 곡선의 최대 받음각으로 정하므로 새 형상에도 그대로 쓸 수 있습니다. 검증 세트에 표본이 10개 미만인 구간은 전체 배수(`all`)를 씁니다. 보정 전에는 앙상블 표준편차가 모델 간 불일치만 반영해 포함률이 50~70%에 그쳤습니다. 검증 세트와 분포가 같은 `test`에서는 90% 근처가 되지만, 처음 보는 형상(`test_ood`)에서는 보장되지 않으므로 그 포함률이 곧 분석 결과입니다.
 
 `metrics.csv`에는 모델 × 분할(`val`, `test`, `test_ood`) × 조건마다 표본 수(`n`, `n_shapes`), `mae_cl`, `mae_log10_cd`, 90% 예측 구간 폭(`width90_*`)과 실제 포함률(`cover90_*`)이 들어가고, MAE와 포함률마다 **형상 단위 부트스트랩 95% 신뢰구간**(`*_lo95`, `*_hi95`)이 붙습니다. 같은 형상의 받음각·Re 케이스는 서로 독립이 아니므로 케이스가 아니라 형상을 복원 추출(2,000회)해 구간을 구합니다.
 조건은 `all`(학습에 쓰는 수렴 상태 전체), 유동 구간 `attached`(CL 최대 받음각 − 창보다 작은 받음각, 부착 유동)·`near_stall`(CL 최대 받음각 ± 창)·`post_stall`(+ 창보다 큰 받음각, 실속 후 박리 유동), `state=converged/oscillating`(수렴 상태별)이고, `state=diverged`는 건수(`n`)만 있습니다. 유동 구간은 CFD 정답(CL 최대 받음각)을 알아야 정해지므로 평가 조건으로만 쓰고 모델 입력에는 넣지 않습니다.
@@ -145,6 +145,8 @@ afs edge-cases          # 경계 사례 10개 + 사례별 그래프 → runs/ml/
 
 기획서의 실험은 옵션으로 학습하고(결과 폴더 이름은 `--name`), `compare`로 같은 케이스끼리 비교합니다.
 
+**범위**: 모델은 기준 방법·LightGBM·MLP 세 가지로 고정하고 모델 구조는 바꾸지 않습니다. 해석 데이터 추가와 하이퍼파라미터 조정은 허용합니다. 개선 3·4와 예측 구간 보정은 기획서 수정으로 추가한 항목입니다.
+
 | 실험 | 학습 | 비교 |
 |---|---|---|
 | 기본 비교 | `afs train` | `afs compare cst16_h64x64` (기준 방법 대비) |
@@ -152,11 +154,11 @@ afs edge-cases          # 경계 사례 10개 + 사례별 그래프 → runs/ml/
 | 실험 2: MLP 은닉층 크기 3단계 | `afs train --model mlp --hidden 32,32 --name exp2_small` / `--hidden 128,128,128 --name exp2_large` | `afs compare cst16_h64x64 exp2_small exp2_large --model mlp` |
 | 개선 1: 실속 부근 학습 비중 | `afs train --stall-weight 3 --name imp_stall3` | `afs compare cst16_h64x64 imp_stall3 --model lgbm mlp` |
 | 개선 2: 처음 보는 계열 일부 학습 | `afs train --ood-train-fraction 0.3 --name imp_ood30` | `afs compare cst16_h64x64 imp_ood30 --model lgbm mlp` |
-| 개선 3: 얇은 익형 이론과의 차이 학습 (`--residual`, 입력에 α−α0 추가) | `afs train --residual --name imp_resid` | `afs compare cst16_h64x64 imp_resid --model lgbm mlp` |
-| 개선 4: 형상 물리량 입력 (`--geom`: 최대 두께·캠버와 그 위치, 뒷전 두께, α0) | `afs train --model mlp --hidden 64,64,64 --features cst8 --geom --conformal regime --name imp_c8geom` | `afs compare cst16_h64x64 imp_c8geom --model mlp` |
-| 개선 5: 실행 간 앙상블 (서로 다른 입력·목표의 MLP를 평균) | 개선 3·4 등 여러 `afs train` | `afs ensemble RUN1 RUN2 ... --name ens` (`--select`: 검증 점수로 앞으로 선택, test는 보지 않음) |
+| 개선 3 (추가): 얇은 익형 이론과의 차이 학습 (`--residual`, 입력에 α−α0 추가) | `afs train --residual --name imp_resid` | `afs compare cst16_h64x64 imp_resid --model lgbm mlp` |
+| 개선 4 (추가): 형상 물리량 입력 (`--geom`: 최대 두께·캠버와 그 위치, 뒷전 두께, α0) | `afs train --model mlp --hidden 64,64,64 --features cst8 --geom --conformal regime --name imp_c8geom` | `afs compare cst16_h64x64 imp_c8geom --model mlp` |
+| 예측 구간 보정 (추가) | `afs train --conformal global --name pi_global` / `--conformal regime --name pi_regime` | `afs compare cst16_h64x64 pi_global pi_regime --model lgbm mlp` (포함률 `cover90_*` 비교) |
 
-`--refit`은 조기 종료로 정한 에폭 수로 train+val 전체에 MLP를 다시 학습합니다(최종 제출 모델용). 이때 val 지표는 학습 데이터 점수라 의미가 없고, conformal 배수는 재학습 전 모델로 구합니다. `--refit` 실행은 `ensemble --select`에 넣을 수 없습니다.
+`--refit`은 조기 종료로 정한 에폭 수로 train+val 전체에 MLP를 다시 학습합니다(최종 제출 모델용). 이때 val 지표는 학습 데이터 점수라 의미가 없고, conformal 배수는 재학습 전 모델로 구합니다.
 
 `[ml]` 설정: `holdout_families`, `split`(3개 비율), `seed`, `near_stall_window`, `train_states`(학습·`all` 조건에 쓰는 수렴 상태, 기본 converged + oscillating), `cst_orders`(면당 계수 수 목록, 기본 `[8, 4]`), `shape_key`(형상 이름 변수, 기본 `airfoil`), `family_key`, `re_key`, `tsst_summary`(Transition SST 결과, 아래 참고).
 
@@ -174,21 +176,21 @@ afs edge-cases          # 경계 사례 10개 + 사례별 그래프 → runs/ml/
 afs edge-cases --run cst16_h64x64 --model mlp
 ```
 
-평가 세트(test, test_ood)에서 경계 사례 10개를 골라 `edge_cases.csv`와 사례별 그래프(같은 형상·Re의 CL-α, log10 CD-α: CFD 정답, 모델 예측과 90% 예측 구간, Transition SST 정답)를 만듭니다.
+평가 세트(test, test_ood)에서 경계 사례 10개를 골라 `edge_cases.csv`와 사례별 그래프(같은 형상·Re의 CL-α, log10 CD-α: CFD 정답, 모델 예측과 90% 예측 구간)를 만듭니다.
 
 | 범주 | 고르는 케이스 | 개수 |
 |---|---|---|
 | `stall_pre` | 실속 직전: 받음각 범위 안에서 실속하는 형상·Re의 CL 최대 받음각 이하 (`near_stall`) | 대표 1 + 최악 1 |
 | `stall_post` | 실속 직후: CL 최대 받음각 초과 (`near_stall`) | 대표 1 + 최악 1 |
-| `turbulence` | SST와 Transition SST의 정답 차이가 큰 케이스 (`tsst_summary` 필요) | 2 |
+| `post_stall` | 실속 후 박리 유동: CL 최대 받음각 + 창(2°) 초과 | 대표 1 + 최악 1 |
 | `attached_test` | 부착 유동(`attached`), 평가 세트 | 대표 1 + 최악 1 |
 | `attached_ood` | 부착 유동, 처음 보는 형상 | 대표 1 + 최악 1 |
 
 - 오차 점수 = \|CL 오차\| / CL MAE + \|log10 CD 오차\| / log10 CD MAE (그 모델의 평가 세트 평균 오차의 몇 배인지). **최악**(실패 사례) = 점수 최대, **대표**(정상 사례) = 점수가 범주 중앙값에 가장 가까운 케이스. 같은 형상은 되도록 한 번만 고릅니다.
-- 난류 모델 차이도 같은 척도(모델 평균 오차 대비 배수, `tsst_diff_score`)로 순위를 매깁니다. 평가 분할(val, test, test_ood) 형상만 해당합니다.
+- 난류 모델 민감 사례(SST vs Transition SST)는 기획서 수정으로 제외했습니다.
 - `in_pi90_cl`, `in_pi90_log10_cd`: 정답이 90% 예측 구간 안인지(1/0). 오차가 큰데 구간도 넓으면 모델이 불확실성을 알린 실패, 구간이 좁으면 알리지 못한 실패입니다.
 
-## Transition SST 비교 (신뢰성 검증, 경계 사례)
+## Transition SST 비교 (신뢰성 검증, 기획서 범위 밖)
 
 케이스 일부(Re 4.6×10⁵)를 Transition SST로 다시 풀고([docs/FLUENT_BASE_CASE_AIRFOIL.md](docs/FLUENT_BASE_CASE_AIRFOIL.md) 맨 아래), `project.toml`에 결과 위치를 적습니다.
 
@@ -197,7 +199,7 @@ afs edge-cases --run cst16_h64x64 --model mlp
 tsst_summary = "runs_tsst/summary.csv"
 ```
 
-`afs dataset`이 이름이 같은 케이스끼리 짝지어 `cl_tsst`, `log10_cd_tsst`, `d_cl_tsst`, `d_log10_cd_tsst`(T-SST − SST)를 붙이고 Re별 차이(중앙값, 최대와 그 케이스)를 출력합니다. 이어서 `train` → `edge-cases`를 다시 실행하면 난류 모델 민감 사례가 채워집니다. Transition SST 정답은 학습에 쓰지 않습니다.
+`afs dataset`이 이름이 같은 케이스끼리 짝지어 `cl_tsst`, `log10_cd_tsst`, `d_cl_tsst`, `d_log10_cd_tsst`(T-SST − SST)를 붙이고 Re별 차이(중앙값, 최대와 그 케이스)를 출력합니다. Transition SST 정답은 학습에 쓰지 않습니다.
 
 ## 실행 옵션
 

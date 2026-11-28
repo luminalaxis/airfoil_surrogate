@@ -128,8 +128,8 @@ def test_csv_keeps_zero_padded_naca_codes():
 def test_airfoil_dataset_example_config():
     cfg = load_config(EXAMPLE)
     cases = build_cases(cfg)
-    assert len(cases) == 217 * 12
-    assert len({c.mesh.name for c in cases}) == 217          # 형상당 메쉬 1개 (받음각·Re 공유)
+    assert len(cases) == 633 * 12
+    assert len({c.mesh.name for c in cases}) == 633          # 형상당 메쉬 1개 (받음각·Re 공유)
     assert all(c.mesh.settings.reynolds == 456346 for c in cases)  # Re 1개 (22.22 m/s)
     assert all(c.mesh.settings.farfield_shape == "circle" and c.mesh.settings.farfield_split for c in cases)
     c = next(c for c in cases if c.name == "naca2412_Re456346_a4")
@@ -139,11 +139,11 @@ def test_airfoil_dataset_example_config():
     fams = {c.params["airfoil"]: c.params["family"] for c in cases}
     assert sum(1 for f in fams.values() if f == "high_camber") == 10
     split = assign_splits(fams, ml)
-    assert sum(1 for v in split.values() if v == "train") == 145  # family별 70% (high_camber 제외)
+    assert sum(1 for v in split.values() if v == "train") == 436  # family별 70% (high_camber 제외)
     # 팀원 4명 분담: 형상 단위로 겹치지 않게 나뉨
     parts = [partition_cases(cases, f"{k}/4") for k in range(1, 5)]
     assert sum(len(p) for p in parts) == len(cases)
-    assert [len(p) for p in parts] == [660, 648, 648, 648]
+    assert [len(p) for p in parts] == [1908, 1896, 1896, 1896]
     meshes = [{c.mesh.name for c in p} for p in parts]
     assert all(not (meshes[i] & meshes[j]) for i in range(4) for j in range(i + 1, 4))
 
@@ -401,14 +401,6 @@ def test_dataset_and_training_workflow(tmp_path, capsys):
     run = json.loads((tmp_path / "runs" / "ml" / "g" / "run.json").read_text(encoding="utf-8"))
     assert {"camber", "camber_x", "thickness_x"} <= set(run["features"]) and run["options"]["refit"]
     assert all(h["best_epoch"] >= 1 for h in run["mlp_members"])
-    # 실행 간 앙상블: 검증 점수로 고르면 고른 조합의 검증 점수가 어느 단일 실행보다 나쁘지 않음
-    assert main(["-c", str(cfg_path), "ensemble", "t16", "t8", "--model", "lgbm", "--select", "--name", "ens"]) == 0
-    ens = json.loads((tmp_path / "runs" / "ml" / "ens" / "run.json").read_text(encoding="utf-8"))
-    assert ens["ensemble_of"] and ens["val_score"] <= min(ens["val_score_each"].values()) + 1e-9
-    assert (tmp_path / "runs" / "ml" / "ens" / "metrics.csv").is_file()
-    # 재학습 실행은 val이 학습 데이터라 선택에 못 씀, test_ood를 학습에 쓴 실행은 섞지 못함
-    assert main(["-c", str(cfg_path), "ensemble", "t16", "g", "--select"]) == 2
-    assert main(["-c", str(cfg_path), "ensemble", "t16", "ood", "--model", "lgbm"]) == 2
 
     # 경계 사례 10개
     capsys.readouterr()
@@ -417,16 +409,14 @@ def test_dataset_and_training_workflow(tmp_path, capsys):
     edge_dir = tmp_path / "runs" / "ml" / "t16" / "edge_cases_mlp"
     edges = list(csv.DictReader((edge_dir / "edge_cases.csv").open(encoding="utf-8-sig")))
     assert len(edges) == 10 and len({e["case"] for e in edges}) == 10
-    assert [e["category"] for e in edges] == ["stall_pre"] * 2 + ["stall_post"] * 2 + ["turbulence"] * 2 + [
+    assert [e["category"] for e in edges] == ["stall_pre"] * 2 + ["stall_post"] * 2 + ["post_stall"] * 2 + [
         "attached_test"] * 2 + ["attached_ood"] * 2
-    assert all(e["eval_split"] in ("test", "test_ood") for e in edges if e["category"] != "turbulence")
+    assert all(e["eval_split"] in ("test", "test_ood") for e in edges)
     assert all(e["eval_split"] == "test_ood" for e in edges if e["category"] == "attached_ood")
     post = next(e for e in edges if e["category"] == "stall_post")
     assert float(post["aoa"]) > float(post["aoa_clmax"])
     assert all(float(e["aoa"]) < float(e["aoa_clmax"]) for e in edges if e["category"].startswith("attached"))
-    turb = [e for e in edges if e["category"] == "turbulence"]
-    assert all(e["case"].startswith("naca6412_Re200000_") for e in turb)
-    assert float(turb[0]["tsst_diff_score"]) >= float(turb[1]["tsst_diff_score"]) > 0
+    assert all(float(e["aoa"]) > float(e["aoa_clmax"]) + 2 for e in edges if e["category"] == "post_stall")
     pair = {e["pick"]: float(e["error_score"]) for e in edges if e["category"] == "attached_test"}
     assert pair["worst"] >= pair["typical"]   # 범주 안에서 최악 사례의 오차 점수가 대표 사례 이상
     assert all((edge_dir / e["figure"]).is_file() for e in edges)

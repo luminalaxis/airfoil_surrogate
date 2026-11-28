@@ -26,14 +26,13 @@ copy_meshes() {  # $1 = 케이스 목록, $2 = 재해석 폴더 (없는 메쉬�
   done
 }
 
-train_set() {  # $1 = 이름 접두사 → runs/ml/<접두사>_*, 앙상블 ens_<접두사>_sel
+train_set() {  # $1 = 이름 접두사 → runs/ml/<접두사>_*
   declare -A C=( [c8rg]="--features cst8 --residual --geom" [c8geom]="--features cst8 --geom"
                  [geom]="--features cst16 --geom" [w64d3]="--features cst16" )
   for k in c8rg c8geom geom w64d3; do for s in 0 5 10 15 20; do
     [ -f "runs/ml/$1_${k}_s$s/run.json" ] && continue
     $R train --model mlp ${C[$k]} --hidden 64,64,64 --conformal regime --seed-offset $s --name "$1_${k}_s$s" > /dev/null
   done; done
-  $R ensemble $(ls runs/ml | grep "^$1_") --select --name "ens_$1_sel" > /dev/null
 }
 
 # ---- A: 두꺼운 익형 oscillating 759건, 스텝 0.01 · 1500회 (약 6~7시간)
@@ -51,7 +50,7 @@ if stage A3 "데이터셋 재생성 + 학습 (A 반영)"; then
   $R collect --no-plots > logs/A3_collect.log 2>&1
   $R dataset > logs/A3_dataset.log 2>&1
   train_set A
-  python tools/compare_models.py ens_x2conv_sel ens_A_sel rerun_converged.txt rerun_A/swapped.txt | tee logs/A3_compare.txt
+  python tools/compare_models.py x2conv_c8geom_s0 A_c8geom_s0 rerun_converged.txt rerun_A/swapped.txt | tee logs/A3_compare.txt
   done_stage A3
 fi
 
@@ -85,9 +84,9 @@ if stage B4 "데이터셋 재생성 + 학습 (A+B) + 비교"; then
   grep -a "수렴 상태\|train\|val\|test" logs/B4_dataset.log || true
   train_set AB
   say "== 이전 최종 모델 대비"
-  python tools/compare_models.py ens_x2conv_sel ens_AB_sel rerun_converged.txt rerun_A/swapped.txt rerun_B/swapped.txt | tee logs/B4_compare.txt
+  python tools/compare_models.py x2conv_c8geom_s0 AB_c8geom_s0 rerun_converged.txt rerun_A/swapped.txt rerun_B/swapped.txt | tee logs/B4_compare.txt
   say "== A만 반영한 모델 대비"
-  python tools/compare_models.py ens_A_sel ens_AB_sel rerun_B/swapped.txt | tee -a logs/B4_compare.txt
+  python tools/compare_models.py A_c8geom_s0 AB_c8geom_s0 rerun_B/swapped.txt | tee -a logs/B4_compare.txt
   done_stage B4
 fi
-say "전체 완료. 결과: runs/ml/ens_AB_sel, 비교: logs/B4_compare.txt"
+say "전체 완료. 결과: runs/ml/AB_*, 비교: logs/B4_compare.txt"

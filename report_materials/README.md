@@ -17,8 +17,8 @@
 | 조건별 평가 (어려운 조건) | attached / near_stall / post_stall, test_ood(처음 보는 계열), 수렴 상태별 | `code/learn.py` (`flow_regime`, `conditions`, `evaluate`), 모든 `metrics.csv`의 `condition` 열 |
 | 신뢰구간 | 형상 단위 부트스트랩 95% CI | `code/learn.py` (`ShapeBootstrap`) |
 | 사례 분석 10개 | 정상·실패·경계 사례 + 그래프 | `figures/edge_cases_*/` (`edge_cases.csv` + png), `code/analysis.py` (`edge_cases`) |
-| 개선 실험 | 실속 가중(`w14_stall3`), OOD 일부 학습(`w14_ood30`), 잔차 학습(`x2124_resid`, `y_c8resid`), 형상 물리량(`y_geom`, `y_c8geom`), 앙상블(`ens_*`) | `results/runs/`, `results/compare/`, `code/tools/compare_models.py` |
-| 예측 구간 보정 (추가 분석) | split conformal, 유동 구간별(Mondrian) | `code/learn.py` (`conformal_factors`, `regime_conformal_factors`) |
+| 개선 실험 (개선 3·4는 기획서 수정으로 추가) | 실속 가중(`w14_stall3`), OOD 일부 학습(`w14_ood30`), 잔차 학습(`x2124_resid`, `y_c8resid`), 형상 물리량(`y_geom`, `y_c8geom`) | `results/runs/`, `results/compare/`, `code/tools/compare_models.py` |
+| 예측 구간 보정 (기획서 수정으로 추가) | split conformal, 유동 구간별(Mondrian) | `code/learn.py` (`conformal_factors`, `regime_conformal_factors`) |
 | 학습 곡선 | 학습 형상 수 vs 오차 | `code/tools/learning_curve.py` |
 
 ## 실행 이름 → 데이터 버전
@@ -27,6 +27,9 @@
 |---|---|---|
 | `cst16_h64x64` | 684 | 중간발표 기준 결과 (사례 분석 포함) |
 | `full2124_regime`, `e1_*`, `e2_*`, `w14_*`, `g_*`, `x2124_*`, `y_*`, `z_*` | 1,404 | 통제·개선 실험 (`_s0`~`_s20`: 시드 5벌) |
-| `x2conv_*`, `x2osc_*`, `dt01_*`, `ens_x2*`, `ens_dt01_sel` | 2,274–2,304 | 최신 데이터 실험 |
+| `x2conv_*`, `x2osc_*`, `dt01_*` | 2,274–2,304 | 이전 데이터 실험 |
+| `B1_*` | 4,273 | B1(새 형상 261개) 반영 |
+
+실행 간 앙상블(`ens_*`)은 계획에서 제외해 이 자료에 넣지 않음.
 
 각 실행 폴더: `run.json`(설정), `metrics.csv`(모델 × 분할 × 조건별 MAE·구간 포함률·95% CI). 주요 실행만 `predictions.csv` 포함.

@@ -290,25 +290,6 @@ def cmd_train(args) -> int:
     return 0
 
 
-def cmd_ensemble(args) -> int:
-    from .learn import PI_TAG, ensemble
-
-    cfg = load_config(args.config)
-    r = ensemble(cfg, args.runs, args.model, args.select, args.name)
-    print("검증 점수 (MAE CL + MAE log10CD, 낮을수록 좋음):")
-    for run, sc in sorted(r["scores"].items(), key=lambda x: x[1]):
-        print(f"  {sc:.4f}  {run}{'  ← 선택' if run in r['chosen'] else ''}")
-    print(f"앙상블 {len(r['chosen'])}개 → 검증 점수 {r['val_score']:.4f}")
-    print(f"\n{'split':<10}{'condition':<12}{'n':>6}  {'MAE CL [95% CI]':<27}{'MAE log10CD [95% CI]':<27}"
-          f"{'PI' + PI_TAG + ' cover [95% CI]':<20}")
-    for m in r["metrics"]:
-        if not m["condition"].startswith("state="):
-            print(f"{m['split']:<10}{m['condition']:<12}{m['n']:>6}  {_ci(m, 'mae_cl', '.3f'):<27}"
-                  f"{_ci(m, 'mae_log10_cd', '.3f'):<27}{_ci(m, f'cover{PI_TAG}_cl', '.2f'):<20}")
-    print(f"\n결과: {r['dir']}")
-    return 0
-
-
 def _delta(e: dict, key: str) -> str:
     """기준 대비 차이 [95% 신뢰구간], 구간이 0을 포함하지 않으면 *."""
     if e.get(key) is None:
@@ -360,17 +341,10 @@ def cmd_edge_cases(args) -> int:
             pi = "/".join("O" if e.get(f"in_pi{PI_TAG}_{t}") else "X" for t in ("cl", "log10_cd"))
         else:
             pi = "-"
-        extra = ""
-        if e["category"] == "turbulence":
-            extra = f"   T-SST − SST: ΔCL {e['d_cl_tsst']:+.3f}, Δlog10 CD {e['d_log10_cd_tsst']:+.3f}"
         print(f"{e['no']:>3}  {e['category']:<14}{e['pick']:<13}{e['case']:<34}{e['eval_split']:<10}"
-              f"{e['err_cl']:>+8.3f}{e['err_log10_cd']:>+10.3f}{e['error_score']:>7.1f}{pi:>7}{extra}")
-    if not r["has_tsst"]:
-        print("\n[참고] Transition SST 결과가 없어 난류 모델 민감 사례 2개는 고르지 못했습니다. "
-              "Transition SST로 일부 케이스를 다시 푼 뒤 [ml] tsst_summary를 지정하고 dataset → train → edge-cases 순서로 다시 실행하세요.")
-    other = [c for c in r["missing"] if c != "turbulence"]
-    if other:
-        print(f"[참고] 해당하는 평가 케이스가 없는 범주: {', '.join(other)}")
+              f"{e['err_cl']:>+8.3f}{e['err_log10_cd']:>+10.3f}{e['error_score']:>7.1f}{pi:>7}")
+    if r["missing"]:
+        print(f"\n[참고] 해당하는 평가 케이스가 없는 범주: {', '.join(r['missing'])}")
     print(f"\n결과: {r['dir']}  (edge_cases.csv, 사례별 CL-α · log10 CD-α 그래프)")
     return 0
 
@@ -449,12 +423,6 @@ def main(argv=None) -> int:
                    help="MLP를 조기 종료 에폭 수로 train+val 전체에 다시 학습 (최종 모델용, val 지표는 무의미)")
     p.add_argument("--name", help="결과 폴더 이름 (기본: 특성_은닉층)")
     p.set_defaults(func=cmd_train)
-    p = sub.add_parser("ensemble", help="여러 학습 결과의 예측을 평균해 평가 (--select: 검증 세트로 골라 섞기)")
-    p.add_argument("runs", nargs="+", metavar="RUN", help="runs/ml/ 아래 결과 폴더 이름")
-    p.add_argument("--model", default="mlp", choices=["lgbm", "mlp"], help="각 실행에서 쓸 모델 (기본: mlp)")
-    p.add_argument("--select", action="store_true", help="검증 세트 점수로 앞으로 선택 (test는 보지 않음)")
-    p.add_argument("--name", help="결과 폴더 이름 (기본: ensemble)")
-    p.set_defaults(func=cmd_ensemble)
     p = sub.add_parser("compare", help="학습 결과끼리 같은 케이스·같은 지표로 비교 (실험 1·2, 개선 실험)")
     p.add_argument("runs", nargs="+", metavar="RUN", help="runs/ml/ 아래 결과 폴더 이름. 첫 번째가 기준")
     p.add_argument("--model", nargs="+", choices=["baseline", "lgbm", "mlp"],

@@ -14,7 +14,7 @@ edge-cases  (→ runs/ml/<실행>/edge_cases_<모델>/)
     stall_post     실속 직후: CL 최대 받음각 초과 (near_stall)
     attached_test  부착 유동(CL 최대 받음각 − 창 미만), 평가 세트(test)
     attached_ood   부착 유동, 처음 보는 형상(test_ood)
-    turbulence     SST와 Transition SST의 정답 차이가 큰 순서로 2개 ([ml] tsst_summary 필요)
+    post_stall     실속 후 박리 유동(CL 최대 받음각 + 창 초과)
   → 총 10개. 같은 형상은 되도록 한 번만 고른다.
   케이스별 그래프: 같은 형상·Re의 CL-α, log10 CD-α (CFD 정답, 모델 예측과 90% 예측 구간, Transition SST)
 """
@@ -25,14 +25,13 @@ import numpy as np
 
 from .config import ConfigError, ProjectConfig, safe_name
 from .dataset import MLConfig, _write_csv, load_dataset
-from .learn import EVAL_SPLITS, ML_DIR, MODEL_NAMES, PI_TAG, TARGETS, ShapeBootstrap, flow_regime
+from .learn import ML_DIR, MODEL_NAMES, PI_TAG, TARGETS, ShapeBootstrap, flow_regime
 
 FINAL_SPLITS = ("test", "test_ood")  # 최종 보고용 (val은 조기 종료에 쓰임)
 CONDITIONS = ("all", "attached", "near_stall", "post_stall")
 COMPARE_DIR = "_compare"
-CATEGORIES = ("stall_pre", "stall_post", "turbulence", "attached_test", "attached_ood")
-PICKS = ("typical", "worst", "largest_diff")
-N_TURBULENCE = 2
+CATEGORIES = ("stall_pre", "stall_post", "post_stall", "attached_test", "attached_ood")
+PICKS = ("typical", "worst")
 CARRY = ("conv_cl_std", "conv_cd_std", "conv_state_tsst", "cl_tsst", "log10_cd_tsst", "d_cl_tsst", "d_log10_cd_tsst")
 
 
@@ -148,15 +147,11 @@ def edge_cases(cfg: ProjectConfig, run: str, model: str = "mlp", plots: bool = T
     def score(r: dict) -> float:
         return sum(abs(err(r, t)) / scale[t] for t in TARGETS)
 
-    def tsst_score(r: dict) -> float | None:
-        if r.get("d_cl_tsst") is None or r.get("d_log10_cd_tsst") is None:
-            return None
-        return abs(r["d_cl_tsst"]) / scale["cl"] + abs(r["d_log10_cd_tsst"]) / scale["log10_cd"]
-
     # near_stall은 받음각 범위 안에서 실속이 관측된 형상·Re에만 붙는다 (dataset.mark_near_stall)
     groups = {
         "stall_pre": [r for r in pool if r["near_stall"] and r["aoa"] <= r["aoa_clmax"]],
         "stall_post": [r for r in pool if r["near_stall"] and r["aoa"] > r["aoa_clmax"]],
+        "post_stall": [r for r in pool if flow_regime(r) == "post_stall"],
         "attached_test": [r for r in pool if flow_regime(r) == "attached" and r["eval_split"] == "test"],
         "attached_ood": [r for r in pool if flow_regime(r) == "attached" and r["eval_split"] == "test_ood"],
     }
@@ -173,13 +168,9 @@ def edge_cases(cfg: ProjectConfig, run: str, model: str = "mlp", plots: bool = T
             used_cases.add(r["case"])
             picks.append((category, kind, r))
 
-    # 고르는 순서: 최악 사례 → 난류 모델 민감 → 대표 사례 (같은 형상을 피할 때 앞쪽이 우선)
+    # 고르는 순서: 최악 사례 → 대표 사례 (같은 형상을 피할 때 앞쪽이 우선)
     for cat, cands in groups.items():
         take(cat, "worst", cands, key=lambda r: -score(r))
-    turb = [r for r in rows if r["eval_split"] in EVAL_SPLITS and r["conv_state"] in usable
-            and tsst_score(r) is not None]
-    for _ in range(N_TURBULENCE):
-        take("turbulence", "largest_diff", turb, key=lambda r: -tsst_score(r))
     for cat, cands in groups.items():
         if cands:
             med = float(np.median([score(r) for r in cands]))
@@ -197,7 +188,6 @@ def edge_cases(cfg: ProjectConfig, run: str, model: str = "mlp", plots: bool = T
             lo, hi = r.get(f"{model}_{t}_lo"), r.get(f"{model}_{t}_hi")
             if lo is not None and hi is not None:
                 e.update({f"{t}_lo": lo, f"{t}_hi": hi, f"in_pi{PI_TAG}_{t}": int(lo <= r[t] <= hi)})
-        e["tsst_diff_score"] = tsst_score(r)
         e.update({k: r.get(k) for k in carry})
         out.append(e)
 
@@ -220,5 +210,4 @@ def edge_cases(cfg: ProjectConfig, run: str, model: str = "mlp", plots: bool = T
             e["figure"] = path.name
     csv_path = _write_csv(out_dir / "edge_cases.csv", out)
     return {"dir": out_dir, "csv": csv_path, "rows": out, "scale": scale,
-            "missing": [c for c in CATEGORIES if not any(p[0] == c for p in picks)],
-            "has_tsst": bool(turb)}
+            "missing": [c for c in CATEGORIES if not any(p[0] == c for p in picks)]}

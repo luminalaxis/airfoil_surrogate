@@ -226,3 +226,7 @@ runs_*/
 # Fluent 실행 부산물 (작업 폴더에 남는 transcript, 리포트 파일)
 *.trn
 coef-rfile*.out
+
+.vs/
+*.BAK
+examples/airfoil_dataset/logs/

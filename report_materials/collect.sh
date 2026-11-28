@@ -22,19 +22,19 @@ cp $RUNS/{summary.csv,ranking.csv,oscillating_severity.csv} $OUT/data/ 2>/dev/nu
 # 3. 학습 결과: 모든 실행의 지표·설정 (작음), 주요 실행은 예측값까지
 mkdir -p $OUT/results/runs
 for d in $RUNS/ml/*/; do
-  n=$(basename "$d"); [ "$n" = _compare ] && continue
+  n=$(basename "$d"); case $n in _compare|ens_*) continue;; esac
   mkdir -p $OUT/results/runs/$n
   cp "$d"metrics.csv "$d"run.json $OUT/results/runs/$n/ 2>/dev/null || true
 done
-for n in cst16_h64x64 full2124_regime ens_select ens_top4_al ens_x2conv_sel ens_dt01_sel; do
+for n in cst16_h64x64 full2124_regime; do
   [ -f $RUNS/ml/$n/predictions.csv ] && cp $RUNS/ml/$n/predictions.csv $OUT/results/runs/$n/
 done
-cp -r $RUNS/ml/_compare $OUT/results/compare
+rm -rf $OUT/results/compare && cp -r $RUNS/ml/_compare $OUT/results/compare
 
 # 4. 그림: 사례 분석 10개, 흐름도
 mkdir -p $OUT/figures
 for n in cst16_h64x64 full2124_regime; do
-  [ -d $RUNS/ml/$n/edge_cases_mlp ] && cp -r $RUNS/ml/$n/edge_cases_mlp $OUT/figures/edge_cases_$n
+  [ -d $RUNS/ml/$n/edge_cases_mlp ] && rm -rf $OUT/figures/edge_cases_$n && cp -r $RUNS/ml/$n/edge_cases_mlp $OUT/figures/edge_cases_$n
 done
 cp docs/flowchart.png $OUT/figures/
 echo "완료: $OUT"

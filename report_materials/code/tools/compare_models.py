@@ -1,4 +1,4 @@
-"""두 앙상블 결과 비교 (같은 라벨의 공통 converged 케이스, 형상 단위 부트스트랩).
+"""두 MLP 학습 결과 비교 (같은 라벨의 공통 converged 케이스, 형상 단위 부트스트랩).
 사용: python tools/compare_models.py <이전 ml 폴더> <새 ml 폴더> [바뀐 케이스 목록 파일 ...]"""
 import csv, sys, numpy as np
 from collections import defaultdict
@@ -8,7 +8,8 @@ changed_files = sys.argv[3:]
 L = lambda n: {r['case']: r for r in csv.DictReader(open(f'{base}/runs/ml/{n}/predictions.csv', encoding='utf-8-sig'))}
 old, new = L(OLD), L(NEW)
 changed = set(w for f in changed_files for w in open(f).read().split())
-err = lambda r, t: abs(float(r['ensemble_' + t]) - float(r[t]))
+pred = lambda r, t: float(r.get('ensemble_' + t) or r['mlp_' + t])  # ensemble_*: 예전 실행 간 앙상블 결과
+err = lambda r, t: abs(pred(r, t) - float(r[t]))
 rng = np.random.default_rng(0)
 
 def boot(d, shapes):
@@ -49,7 +50,7 @@ for name, P in [('old', old), ('new', new)]:
     for (sp, s, re_), rows in g.items():
         rows.sort(key=lambda r: float(r['aoa']))
         a = np.array([float(r['aoa']) for r in rows]); y = np.array([float(r['cl']) for r in rows])
-        p = np.array([float(r['ensemble_cl']) for r in rows]); i = y.argmax()
+        p = np.array([pred(r, 'cl') for r in rows]); i = y.argmax()
         if i == len(y) - 1: continue
         res[sp].append((abs(p.max() - y.max()), abs(a[p.argmax()] - a[i])))
     for sp, v in sorted(res.items()):
