@@ -127,7 +127,7 @@ class Writer:
         for i, w in enumerate(widths):
             tc.ColWidth.SetItem(i, h.MiliToHwpUnit(w * scale - 3.6))   # 셀 안 여백(좌우 1.8 mm) 제외
         # 글자처럼 취급한 표는 쪽을 넘어 나뉘지 않는다: 알고리즘 상자(cantSplit)만 그렇게 두고 긴 표는 나뉘게 둔다
-        tc.TableProperties.TreatAsChar = int(all(r.get("cantSplit") for r in t["rows"]))
+        tc.TableProperties.TreatAsChar = 1   # 떠 있는 표는 다음 쪽으로 밀릴 때 앞쪽에 큰 빈칸을 남김 (본문 표는 모두 한 쪽 미만)
         tc.TableProperties.TextWrap = 1
         h.HAction.Execute("TableCreate", tc.HSet)
         cells = [c for row in t["rows"] for c in row["children"]]
