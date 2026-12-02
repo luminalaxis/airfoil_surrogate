@@ -60,6 +60,7 @@ class TrainOptions:
     epochs: int = 2000
     patience: int = 100
     lr: float = 1e-3
+    weight_decay: float = 1e-5
     batch_size: int = 256
     stall_weight: float = 1.0         # 실속 부근 학습 케이스 가중치 (개선 실험)
     noise_scale: float = 0.0          # >0이면 가중치 × 1/(1 + conv_cl_std/noise_scale): 진동 폭이 큰 라벨을 덜 믿음 (개선 실험)
@@ -186,7 +187,7 @@ class MLPEnsemble:
         torch.manual_seed(seed)
         gen = torch.Generator().manual_seed(seed)
         net = self._net(torch, tx.shape[1])
-        opt = torch.optim.Adam(net.parameters(), lr=self.opts.lr, weight_decay=1e-5)
+        opt = torch.optim.Adam(net.parameters(), lr=self.opts.lr, weight_decay=self.opts.weight_decay)
         best, best_state, wait, best_epoch = math.inf, None, 0, 0
         n = len(tx)
         for epoch in range(fixed_epochs or self.opts.epochs):
@@ -489,6 +490,10 @@ def train(cfg: ProjectConfig, opts: TrainOptions) -> dict:
         metrics += sorted(entries, key=lambda e: (EVAL_SPLITS.index(e["split"]), e["condition"]))
         if m == "mlp":
             extra["mlp_members"] = model.history
+        if m == "lgbm":
+            base = getattr(model, "inner", model)   # Residual로 감싼 경우
+            extra["lgbm_params"] = dict(LGBMModel.params)
+            extra["lgbm_best_iteration"] = {f"{t}_{k}": b.best_iteration for (t, k), b in base.models.items()}
 
     from .dataset import _write_csv
     _write_csv(out_dir / "metrics.csv", metrics)

@@ -12,7 +12,7 @@ from matplotlib.patches import FancyBboxPatch  # noqa: E402
 plt.rcParams.update({"font.family": "Malgun Gothic", "axes.unicode_minus": False, "font.size": 9})
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "figures"
-PRED = HERE.parent / "examples/airfoil_dataset/runs/ml/main_base/predictions.csv"
+PRED = HERE.parent / "examples/airfoil_dataset/runs/ml/lr03_base/predictions.csv"
 
 # 순서도 기호: terminal(시작·끝) / data(입출력) / process(처리) / decision(판단) / predefined(미리 정의된 처리)
 STEPS = [  # (기호, 제목, 설명)

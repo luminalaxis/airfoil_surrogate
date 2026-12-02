@@ -26,14 +26,14 @@ for d in $RUNS/ml/*/; do
   mkdir -p $OUT/results/runs/$n
   cp "$d"metrics.csv "$d"run.json $OUT/results/runs/$n/ 2>/dev/null || true
 done
-for n in main_base cst16_h64x64 full2124_regime; do
+for n in lr03_base main_base cst16_h64x64 full2124_regime; do
   [ -f $RUNS/ml/$n/predictions.csv ] && cp $RUNS/ml/$n/predictions.csv $OUT/results/runs/$n/
 done
 rm -rf $OUT/results/compare && cp -r $RUNS/ml/_compare $OUT/results/compare
 
 # 4. 그림: 사례 분석 10개, 흐름도
 mkdir -p $OUT/figures
-for n in main_base cst16_h64x64 full2124_regime; do
+for n in lr03_base main_base cst16_h64x64 full2124_regime; do
   [ -d $RUNS/ml/$n/edge_cases_mlp ] && rm -rf $OUT/figures/edge_cases_$n && cp -r $RUNS/ml/$n/edge_cases_mlp $OUT/figures/edge_cases_$n
 done
 cp docs/flowchart.png $OUT/figures/

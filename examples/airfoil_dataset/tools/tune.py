@@ -3,7 +3,7 @@
   python tools/tune.py lgbm      LightGBM 격자 (runs/ml/tune_lgbm_*)
   python tools/tune.py mlp       MLP lr × weight decay 격자, CST16·64×64 (runs/ml/tune_mlp_*)
   python tools/tune.py summary   val MAE 순위 (기본값 대비 비율)
-  python tools/tune.py stall     near_stall 창 ±1/2/3° 민감도 (main_base 예측 재사용, 재학습 없음)
+  python tools/tune.py stall [run]  near_stall 창 ±1/2/3° 민감도 (기본 main_base 예측 재사용, 재학습 없음)
 """
 import csv
 import itertools
@@ -67,7 +67,7 @@ def summary() -> None:
 def stall() -> None:
     from airfoil_surrogate.learn import apply_regime_conformal, regime_conformal_factors
 
-    rows = list(csv.DictReader((ML / "main_base/predictions.csv").open(encoding="utf-8-sig")))
+    rows = list(csv.DictReader((ML / (sys.argv[2] if len(sys.argv) > 2 else "main_base") / "predictions.csv").open(encoding="utf-8-sig")))
     for r in rows:
         for k in ("aoa", "reynolds", "cl", "log10_cd"):
             r[k] = float(r[k])
@@ -85,7 +85,7 @@ def stall() -> None:
             r["near_stall"] = int(top[r["shape"]] > a_max and abs(r["aoa"] - a_max) <= w + 1e-9)
             r["regime"] = ("near_stall" if r["near_stall"] else
                            "post_stall" if r["aoa"] > a_max else "attached")
-        for model in ("lgbm", "mlp"):
+        for model in [m for m in ("lgbm", "mlp") if f"{m}_cl" in rows[0]]:
             # train()과 같게: 보정 배수는 val(converged), 적용은 진동 케이스를 포함한 전체 평가 행
             allp = {k: np.array([float(r[f"{model}_{k}"]) for r in rows])
                     for k in ("cl", "cl_lo", "cl_hi", "log10_cd", "log10_cd_lo", "log10_cd_hi")}

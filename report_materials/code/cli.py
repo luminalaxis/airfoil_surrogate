@@ -267,7 +267,7 @@ def cmd_train(args) -> int:
     cfg = load_config(args.config)
     opts = TrainOptions(models=args.model, features=args.features,
                         hidden=[int(h) for h in args.hidden.split(",") if h],
-                        n_seeds=args.seeds, seed_offset=args.seed_offset, epochs=args.epochs, stall_weight=args.stall_weight, noise_scale=args.noise_scale,
+                        n_seeds=args.seeds, seed_offset=args.seed_offset, epochs=args.epochs, lr=args.lr, weight_decay=args.weight_decay, stall_weight=args.stall_weight, noise_scale=args.noise_scale,
                         ood_train_fraction=args.ood_train_fraction, conformal=args.conformal,
                         residual=args.residual, geom=args.geom, refit=args.refit, name=args.name)
     r = train(cfg, opts)
@@ -409,6 +409,8 @@ def main(argv=None) -> int:
     p.add_argument("--seeds", type=int, default=5, help="MLP 앙상블 시드 수")
     p.add_argument("--seed-offset", type=int, default=0, help="MLP 시드 시작값 (시드 민감도 확인용)")
     p.add_argument("--epochs", type=int, default=2000, help="MLP 최대 에폭 (검증 손실로 조기 종료)")
+    p.add_argument("--lr", type=float, default=1e-3, help="MLP 학습률 (Adam)")
+    p.add_argument("--weight-decay", type=float, default=1e-5, help="MLP weight decay (Adam)")
     p.add_argument("--noise-scale", type=float, default=0.0, help="진동 라벨 가중치 기준 CL 표준편차 (0 = 끔, 개선 실험)")
     p.add_argument("--stall-weight", type=float, default=1.0, help="실속 부근 학습 케이스 가중치 (개선 실험)")
     p.add_argument("--ood-train-fraction", type=float, default=0.0,

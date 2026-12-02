@@ -3,7 +3,9 @@ import csv
 import statistics as st
 from pathlib import Path
 
+import sys
 CMP = Path(__file__).resolve().parent.parent / "runs/ml/_compare"
+PREFIX = sys.argv[1] if len(sys.argv) > 1 else "seed"   # lr03seed: run_lr03.sh 결과
 EXPS = ["e1_cst8", "e2_small", "e2_large", "i1_stall3", "i2_ood30", "i3_resid", "i4_c8geom", "i4b_c8geom", "geomadd"]
 SUFFIX = ["", "_s5", "_s10", "_s15", "_s20"]
 KEYS = [("test", "d_mae_cl"), ("test_ood", "d_mae_cl"), ("test_ood", "d_mae_log10_cd")]
@@ -20,7 +22,7 @@ def deltas(path: Path) -> dict:
 
 print(f"{'실험':<12}" + "".join(f"{s + ' ' + k[6:]:>30}" for s, k in KEYS) + "   (평균 ± 표준편차, 유의한 시드 수/전체)")
 for e in EXPS:
-    runs = [deltas(p) for s in SUFFIX if (p := CMP / f"seed_{e}{s}.csv").exists()]
+    runs = [deltas(p) for s in SUFFIX if (p := CMP / f"{PREFIX}_{e}{s}.csv").exists()]
     cells = []
     for key in KEYS:
         v = [d[key] for d in runs if key in d]
