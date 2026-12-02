@@ -14,7 +14,7 @@ from pathlib import Path
 import win32com.client
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "report_draft.hwp"
+OUT = Path(os.environ.get("HWP_OUT", HERE / "report_draft.hwp"))  # 원본이 열려 있을 때 다른 이름으로
 BODY_MM = 150.0          # 한글 기본 A4 본문 폭 (좌우 여백 30 mm)
 DOCX_BODY_TWIP = 9026    # build_report.js의 W (표 폭 기준)
 FONT = "맑은 고딕"
@@ -92,7 +92,11 @@ class Writer:
         self.para(align="center" if title else p.get("alignment", "left"),
                   left_twip=ind.get("left", 0), hanging_twip=ind.get("hanging", 0),
                   before_twip=sp.get("before", 0), after_twip=sp.get("after", 0 if in_cell else 120), line=line)
-        for r in p.get("children", []):
+        runs = p.get("children", [])
+        if p.get("hwpEq"):   # 한글 수식 개체 + 글자로 된 식 번호(마지막 run)만 남김
+            self.equation(p["hwpEq"])
+            runs = runs[-1:]
+        for r in runs:
             if r["k"] == "ImageRun":
                 t = r["transformation"]
                 w_mm = min(t["width"] * 25.4 / 96, BODY_MM)
@@ -101,6 +105,14 @@ class Writer:
                 self.run({**r, "size": 34, "bold": True})
             else:
                 self.run(r)
+
+    def equation(self, script: str, size=10.5):
+        h = self.h
+        eq = h.HParameterSet.HEqEdit
+        h.HAction.GetDefault("EquationCreate", eq.HSet)
+        eq.string = script
+        eq.BaseUnit = h.PointToHwpUnit(size)
+        h.HAction.Execute("EquationCreate", eq.HSet)
 
     def table(self, t: dict):
         h = self.h

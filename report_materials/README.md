@@ -7,7 +7,7 @@
 
 | 요구 항목 (안내문) | 넣을 내용 | 파일 |
 |---|---|---|
-| 문제와 자료 | 입력: 형상 CST 계수 + 받음각, 목표: CL·log10 CD, Fluent 2D 해석(Re 456,346) | `code/fluent/project.toml`, `code/fluent/journal.jou`, `code/fluent/FLUENT_BASE_CASE_AIRFOIL.md`, `figures/flowchart.png` |
+| 문제와 자료 | 입력: 형상 CST 계수 + 받음각, 목표: CL·log10 CD, Fluent 2D 해석(Re 456,346) | `code/fluent/project.toml`, `code/fluent/journal.jou`, `code/fluent/FLUENT_BASE_CASE_AIRFOIL.md`, `figures/fig1_pipeline.png` (최신 흐름도, `flowchart.png`는 기획서 당시) |
 | 자료 출처·전처리 | UIUC 익형 좌표 → CST 피팅, 수렴 판정(converged/oscillating/diverged) | `code/cst.py` (`fit_cst`), `code/convergence.py` (`classify`), `data/cst_fits.png`, `data/oscillating_severity.csv` |
 | 분할·누수 방지 | 형상 단위 분할(같은 형상의 받음각은 같은 분할), `high_camber` 계열은 통째로 test_ood | `code/dataset.py` (`assign_splits`), `data/split.json`, `data/dataset.csv` |
 | 기준 방법 | 얇은 익형 이론 CL = 2π(α−α0), CD = 학습 평균 | `code/learn.py` (`class Baseline`) |
@@ -29,7 +29,10 @@
 | `full2124_regime`, `e1_*`, `e2_*`, `w14_*`, `g_*`, `x2124_*`, `y_*`, `z_*` | 1,404 | 통제·개선 실험 (`_s0`~`_s20`: 시드 5벌) |
 | `x2conv_*`, `x2osc_*`, `dt01_*` | 2,274–2,304 | 이전 데이터 실험 |
 | `B1_*` | 4,273 | B1(새 형상 261개) 반영 |
+| `main_*` (`_s5`~`_s20`: 시드 묶음), `main_i4b_c8geom*` | 4,273 | 최종 보고서 본문 (`run_main.sh`, `run_seeds.sh`). 사례 분석 그림: `figures/edge_cases_main_base/` |
 
 실행 간 앙상블(`ens_*`)은 계획에서 제외해 이 자료에 넣지 않음.
 
 각 실행 폴더: `run.json`(설정), `metrics.csv`(모델 × 분할 × 조건별 MAE·구간 포함률·95% CI). 주요 실행만 `predictions.csv` 포함.
+
+보고서 그림 1·2(`figures/fig1_pipeline.png`, `fig2_parity.png`): `python report_materials/make_figures.py`. 보고서 생성: `node build_report.js`(docx), `python build_hwp.py --pdf`(hwp·pdf, 약 30분).
