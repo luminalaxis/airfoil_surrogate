@@ -20,6 +20,22 @@ runs/summary.csv, runs/dataset/, runs/ml/
 
 > **보고서 결과 재현(Fluent 불필요)**: [report_materials/README.md](report_materials/README.md)
 
+## 메인 코드와 실행 방법
+
+- **메인 진입점**: `airfoil_surrogate/cli.py`의 `main()` 함수. 모든 기능은 이 함수가 받은 하위 명령(`train`, `compare`, `edge-cases` 등)을 해당 모듈로 넘기는 방식으로 실행됩니다.
+- **모델 핵심 코드**: `airfoil_surrogate/learn.py` (기준 방법 / LightGBM / MLP 앙상블 학습·평가). `cli.py`의 `train`이 이 파일을 호출합니다.
+- `main.py`처럼 파일을 직접 `python 파일명.py`로 실행하는 구조가 아니라, 설치 후 아래 둘 중 하나로 실행합니다(둘은 같은 `main()`을 부름).
+
+```bash
+pip install -e ".[ml]"                 # 저장소 루트에서 한 번
+cd report_materials                    # 데이터셋이 들어 있는 폴더
+afs --no-banner train --lr 0.03 --name repro_base
+# 또는 (afs 명령이 PATH에 없을 때)
+python -m airfoil_surrogate --no-banner train --lr 0.03 --name repro_base
+```
+
+보고서 본문 표(기준 방법 / LightGBM / MLP)가 1분 안에 다시 계산되고, 결과는 `report_materials/ml/repro_base/`에 저장됩니다. 통제 실험·사례 분석 명령은 [report_materials/README.md](report_materials/README.md)에 있습니다.
+
 ## 설치
 
 파이썬 3.11 이상.
