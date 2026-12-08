@@ -1,0 +1,4 @@
+# configs/ 아래 모든 설정에 적용되는 잠금 (제출용).
+# true: train, compare, edge-cases만 허용하고 메쉬 생성·Fluent 해석·데이터셋 재생성 명령은 막음.
+# 직접 다시 해석하려면 false로 바꿈.
+train_only = true

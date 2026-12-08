@@ -35,7 +35,7 @@ graphics = false             # 1,440 케이스라 이미지 저장은 끔 (필�
 timeout_minutes = 30
 
 [constants]
-base_case = "base_airfoil.cas.h5"   # docs/FLUENT_BASE_CASE_AIRFOIL.md 참고 (경계 main, inlet, outlet)
+base_case = "base_airfoil.cas.h5"   # FLUENT_BASE_CASE_AIRFOIL.md 참고 (경계 main, inlet, outlet)
 turbulence_model = "kw-sst"         # 기록용 (실제 모델은 베이스 케이스 설정). Transition SST 비교 시 바꿔서 기록
 chord = 0.3                         # 코드 [m]: 메쉬 스케일과 Re→유속 환산에만 쓰임 (계수는 Re만의 함수)
 iterations = 600                    # 가상시간 스텝 축소(journal.jou) 후 수렴 케이스는 100~150회면 끝남.
@@ -92,6 +92,6 @@ split = [0.70, 0.15, 0.15]          # 나머지 형상의 학습 / 검증 / 최�
 seed = 2026
 near_stall_window = 2.0             # 실속 부근 = 형상·Re별 CL 최대 받음각 ± 2°
 train_states = ["converged"]  # 학습에 쓸 수렴 상태 (diverged는 학습·평가에서 빼고 건수만 보고)
-# Transition SST로 다시 푼 케이스 (docs/FLUENT_BASE_CASE_AIRFOIL.md 맨 아래). 지정하면 dataset에 SST와의 차이 열이
+# Transition SST로 다시 푼 케이스 (FLUENT_BASE_CASE_AIRFOIL.md 맨 아래). 지정하면 dataset에 SST와의 차이 열이
 # 붙고, edge-cases가 난류 모델에 따라 정답이 크게 달라지는 사례를 고름. 학습에는 쓰지 않음
 # tsst_summary = "runs_tsst/summary.csv"

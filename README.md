@@ -18,6 +18,8 @@ project.toml (익형 × 받음각 × Re)
 runs/summary.csv, runs/dataset/, runs/ml/
 ```
 
+> **보고서 결과 재현(Fluent 불필요)**: [report_materials/README.md](report_materials/README.md)
+
 ## 설치
 
 파이썬 3.11 이상.
@@ -69,7 +71,7 @@ afs plan --dry-run      # 7,596 케이스, 형상(메쉬) 633개
 afs mesh                # 형상별 메쉬 (각 5~8초)
 ```
 
-Fluent 베이스 케이스 `base_airfoil.cas.h5`를 만든 뒤([docs/FLUENT_BASE_CASE_AIRFOIL.md](docs/FLUENT_BASE_CASE_AIRFOIL.md)) 팀원 4명이 나눠 실행합니다.
+Fluent 베이스 케이스 `base_airfoil.cas.h5`를 만든 뒤([FLUENT_BASE_CASE_AIRFOIL.md](examples/airfoil_dataset/FLUENT_BASE_CASE_AIRFOIL.md)) 팀원 4명이 나눠 실행합니다.
 
 ```bash
 afs run --part 1/4      # 팀원별로 1/4 ~ 4/4. 형상 단위로 4등분, 같은 형상은 한 사람에게
@@ -113,7 +115,7 @@ afs edge-cases          # 경계 사례 10개 + 사례별 그래프 → runs/ml/
 `[convergence]` 설정은 모든 프로젝트에서 쓸 수 있습니다(기본: `window = 200`, `cl_tol = 0.005`, `cl_rel_tol = 0.01`, `cd_tol = 1e-4`, `cd_rel_tol = 0.02`, `max_abs_coef = 10`).
 
 - **결과값(정답)**: 마지막 `[results] average_last`(예제: 200)개 반복의 평균입니다. 진동 케이스는 `average_last_oscillating`(예제: 500)개로 더 길게 평균합니다(기획서 라벨 규칙). 실제로 평균에 쓴 반복 수는 `avg_iters` 열에 남습니다.
-- **y+**: 베이스 케이스의 리포트 `yplus-max`(벽면 y+ 최대), `yplus-avg`(면적 가중 평균)를 같은 리포트 파일에 넣으면 `summary.csv`의 `yplus-max`, `yplus-avg`와 `dataset.csv`의 `yplus_max`, `yplus_avg`로 기록됩니다([docs/FLUENT_BASE_CASE_AIRFOIL.md](docs/FLUENT_BASE_CASE_AIRFOIL.md) 9단계). `dataset`이 중앙값과 최대를 출력하고, 리포트가 없으면 경고합니다.
+- **y+**: 베이스 케이스의 리포트 `yplus-max`(벽면 y+ 최대), `yplus-avg`(면적 가중 평균)를 같은 리포트 파일에 넣으면 `summary.csv`의 `yplus-max`, `yplus-avg`와 `dataset.csv`의 `yplus_max`, `yplus_avg`로 기록됩니다([FLUENT_BASE_CASE_AIRFOIL.md](examples/airfoil_dataset/FLUENT_BASE_CASE_AIRFOIL.md) 9단계). `dataset`이 중앙값과 최대를 출력하고, 리포트가 없으면 경고합니다.
 - **발산**: `dataset`이 상태별 건수를 출력하고, `train`은 발산 케이스를 학습·평가에서 빼고 분할별 건수만 `metrics.csv`(`state=diverged`)에 남깁니다.
 
 ## 데이터셋 (`afs dataset` → `runs/dataset/`)
@@ -193,7 +195,7 @@ afs edge-cases --run cst16_h64x64 --model mlp
 
 ## Transition SST 비교 (신뢰성 검증, 기획서 범위 밖)
 
-케이스 일부(Re 4.6×10⁵)를 Transition SST로 다시 풀고([docs/FLUENT_BASE_CASE_AIRFOIL.md](docs/FLUENT_BASE_CASE_AIRFOIL.md) 맨 아래), `project.toml`에 결과 위치를 적습니다.
+케이스 일부(Re 4.6×10⁵)를 Transition SST로 다시 풀고([FLUENT_BASE_CASE_AIRFOIL.md](examples/airfoil_dataset/FLUENT_BASE_CASE_AIRFOIL.md) 맨 아래), `project.toml`에 결과 위치를 적습니다.
 
 ```toml
 [ml]
@@ -250,7 +252,7 @@ tsst_summary = "runs_tsst/summary.csv"
 
 ### 메쉬 독립성 확인 (`mesh_level`, `refine`, `gci`)
 
-같은 케이스를 메쉬 3단계로 풀어 CL, CD가 메쉬에 따라 얼마나 바뀌는지 보고, 본 배치 메쉬의 이산화 불확실성(GCI)을 구합니다. 순서는 [docs/FLUENT_BASE_CASE_AIRFOIL.md](docs/FLUENT_BASE_CASE_AIRFOIL.md)의 메쉬 독립성 부분을 보세요.
+같은 케이스를 메쉬 3단계로 풀어 CL, CD가 메쉬에 따라 얼마나 바뀌는지 보고, 본 배치 메쉬의 이산화 불확실성(GCI)을 구합니다. 순서는 [FLUENT_BASE_CASE_AIRFOIL.md](examples/airfoil_dataset/FLUENT_BASE_CASE_AIRFOIL.md)의 메쉬 독립성 부분을 보세요.
 
 ```bash
 afs -c project_mesh.toml run
@@ -267,7 +269,7 @@ afs -c project_mesh.toml gci
 
 ## Fluent 베이스 케이스
 
-해석 설정은 베이스 케이스(`base_airfoil.cas.h5`)에 해 두고, 케이스마다 메쉬만 바꿔 끼웁니다. 화면 단위의 순서, 파일럿 확인, Transition SST 비교 설정은 [docs/FLUENT_BASE_CASE_AIRFOIL.md](docs/FLUENT_BASE_CASE_AIRFOIL.md)를 보세요.
+해석 설정은 베이스 케이스(`base_airfoil.cas.h5`)에 해 두고, 케이스마다 메쉬만 바꿔 끼웁니다. 화면 단위의 순서, 파일럿 확인, Transition SST 비교 설정은 [FLUENT_BASE_CASE_AIRFOIL.md](examples/airfoil_dataset/FLUENT_BASE_CASE_AIRFOIL.md)를 보세요.
 
 리포트는 물체축 `cx`(Force Vector (1, 0)), `cy`((0, 1))로 만들면 도구가 받음각 θ로 `cl = cy·cosθ − cx·sinθ`, `cd = cx·cosθ + cy·sinθ`를 계산합니다(`[results] wind_axes = true`). 받음각이 바뀌어도 Fluent 쪽 force vector를 바꿀 필요가 없습니다.
 
@@ -286,6 +288,8 @@ afs -c project_mesh.toml gci
 | `runs/ml/<이름>/` | `metrics.csv`, `predictions.csv`, `run.json`, `edge_cases_<모델>/` (위 "학습과 평가") |
 
 ## 설정 파일 전체 구조 (`project.toml`)
+
+설정 파일은 모두 최상위 `configs/`에서 관리합니다. 폴더 구조를 그대로 따라 `configs/<폴더>/x.toml`이 `<폴더>`의 설정이며, 설정 안의 상대 경로는 `<폴더>` 기준입니다. `<폴더>`에서 `afs -c x.toml ...`(기본 `project.toml`)을 실행하면 `configs/<폴더>/x.toml`을 찾아 씁니다. `configs/lock.toml`의 `train_only = true`는 그 아래 모든 설정에서 메쉬·해석·데이터셋 재생성 명령을 막습니다(제출용, 다시 해석하려면 `false`).
 
 | 섹션 | 내용 |
 |---|---|

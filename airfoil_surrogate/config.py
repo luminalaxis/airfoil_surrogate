@@ -74,17 +74,42 @@ class ProjectConfig:
 
     @property
     def root(self) -> Path:
-        return self.path.parent
+        return workdir(self.path)
+
+
+CONFIGS_DIR = "configs"
+
+
+def workdir(config: Path) -> Path:
+    """설정 안의 상대 경로를 푸는 기준 폴더. 저장소 최상위 configs/<폴더>/x.toml 이면 <폴더>,
+    그 밖에는 설정 파일이 있는 폴더."""
+    for top in config.parents:
+        if top.name == CONFIGS_DIR:  # ponytail: 이름이 configs인 첫 상위 폴더를 설정 모음으로 봄
+            return top.parent / config.parent.relative_to(top)
+    return config.parent
+
+
+def find_config(path: str | Path) -> Path:
+    """설정 파일 찾기: 주어진 경로에 없으면 상위 폴더들의 configs/ 아래 같은 상대 위치에서 찾는다.
+    예: examples/airfoil_dataset 에서 project.toml → <저장소>/configs/examples/airfoil_dataset/project.toml"""
+    p = Path(path).resolve()
+    if p.is_file():
+        return p
+    for top in p.parent.parents:
+        candidate = top / CONFIGS_DIR / p.relative_to(top)
+        if candidate.is_file():
+            return candidate
+    return p
 
 
 def load_config(path: str | Path) -> ProjectConfig:
-    path = Path(path).resolve()
+    path = find_config(path)
     if not path.is_file():
         raise ConfigError(f"설정 파일을 찾을 수 없습니다: {path}")
     with path.open("rb") as f:
         data = tomllib.load(f)
 
-    root = path.parent
+    root = workdir(path)
     project = data.get("project", {})
     cases = data.get("cases", {})
 

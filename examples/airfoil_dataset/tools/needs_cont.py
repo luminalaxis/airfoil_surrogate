@@ -5,6 +5,7 @@
 import json, sys, tomllib
 from pathlib import Path
 from airfoil_surrogate.convergence import ConvergenceConfig, classify, coefficient_history, solver_log_info
+from airfoil_surrogate.config import find_config
 
 def rows(path: Path):
     lines = [l.split() for l in path.read_text().splitlines()[3:] if l.strip()]
@@ -12,7 +13,7 @@ def rows(path: Path):
 
 if __name__ == "__main__":
     root, names = Path(sys.argv[1]), Path(sys.argv[2]).read_text().split()
-    conv = ConvergenceConfig.from_dict(tomllib.loads(Path("project.toml").read_text(encoding="utf-8")).get("convergence"))
+    conv = ConvergenceConfig.from_dict(tomllib.loads(find_config("project.toml").read_text(encoding="utf-8")).get("convergence"))
     for name in names:
         d = root / name.split("_Re")[0] / name
         st = d / "status.json"

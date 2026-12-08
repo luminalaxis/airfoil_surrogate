@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tomllib
 from collections import Counter
 
 from .banner import print_banner
 from .console import ColorArgumentParser, clear_screen
 from .cases import build_cases, filter_cases, partition_cases
-from .config import ConfigError, load_config
+from .config import CONFIGS_DIR, ConfigError, find_config, load_config
 from .expr import ExpressionError
 from .results import collect
 from .runner import build_command, ensure_meshes, prepare_case, read_status, run_all
@@ -359,6 +360,28 @@ def _safe_console() -> None:
             pass
 
 
+# 잠금(train_only = true)일 때 허용하는 명령 (기존 해석 결과·메쉬·데이터셋을 건드리지 않음)
+TRAIN_ONLY_COMMANDS = {"train", "compare", "edge-cases"}
+
+
+def _train_only(config: str) -> bool:
+    """잠금 여부: 설정의 [project] train_only, 또는 설정이 configs/ 아래 있으면 configs/lock.toml 의 train_only
+    (configs/ 아래 모든 설정에 한꺼번에 적용)."""
+    path = find_config(config)
+    lock = next((top / "lock.toml" for top in path.parents if top.name == CONFIGS_DIR), None)
+    for f, keys in ((path, ("project", "train_only")), (lock, ("train_only",))):
+        try:
+            with open(f, "rb") as fh:
+                data = tomllib.load(fh)
+        except (TypeError, OSError, tomllib.TOMLDecodeError):
+            continue  # 설정 오류는 각 명령이 load_config에서 알려 줌
+        for k in keys[:-1]:
+            data = data.get(k, {})
+        if data.get(keys[-1], False):
+            return True
+    return False
+
+
 def main(argv=None) -> int:
     parser = ColorArgumentParser(prog="afs", description="단일 익형 Fluent 데이터셋 생성과 CL/CD 회귀 모델")
     parser.add_argument("-c", "--config", default="project.toml", help="프로젝트 설정 파일 (기본: project.toml)")
@@ -449,6 +472,11 @@ def main(argv=None) -> int:
         return 0
     if not args.no_banner:
         print_banner()
+    if args.command not in TRAIN_ONLY_COMMANDS and _train_only(args.config):
+        print(f"오류: 이 폴더는 학습·평가 전용입니다 (configs/lock.toml 또는 설정의 [project] train_only = true). "
+              f"메쉬 생성·Fluent 해석·데이터셋 재생성 명령({args.command})은 막혀 있습니다. "
+              f"쓸 수 있는 명령: {', '.join(sorted(TRAIN_ONLY_COMMANDS))}", file=sys.stderr)
+        return 2
     try:
         return args.func(args)
     except (ConfigError, ExpressionError) as exc:

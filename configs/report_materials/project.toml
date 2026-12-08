@@ -1,0 +1,16 @@
+# 재현용 최소 설정: 이미 만든 dataset/dataset.csv로 학습·평가만 함 (Fluent 불필요).
+# 전체 설정(메쉬·Fluent 해석 포함)은 ../examples/airfoil_dataset/project.toml
+[project]
+name = "airfoil_dataset"
+template = "journal.jou"   # 해석 단계용 항목. 학습에는 쓰지 않아 파일이 없어도 됨
+output_dir = "."           # dataset/ 에서 읽고, 결과는 ml/<이름>/ 에 씀
+
+[cases]
+csv = "airfoils.csv"       # 위와 같음 (학습에는 쓰지 않음)
+
+[ml]                       # 보고서 실험과 같은 값
+holdout_families = ["high_camber"]
+split = [0.70, 0.15, 0.15]
+seed = 2026
+near_stall_window = 2.0
+train_states = ["converged"]

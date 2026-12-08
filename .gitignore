@@ -232,3 +232,6 @@ coef-rfile*.out
 examples/airfoil_dataset/logs/
 
 node_modules/
+
+# 교수님 재현 실행 결과 (report_materials/README.md)
+report_materials/ml/
