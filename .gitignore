@@ -230,3 +230,5 @@ coef-rfile*.out
 .vs/
 *.BAK
 examples/airfoil_dataset/logs/
+
+node_modules/
