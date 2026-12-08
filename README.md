@@ -309,7 +309,7 @@ afs -c project_mesh.toml gci
 
 ## 활용한 오픈소스
 
-라이브러리·데이터·참고 문헌과 라이선스는 [docs/OPEN_SOURCE.md](docs/OPEN_SOURCE.md)에 정리돼 있습니다.
+라이브러리·데이터·참고 문헌과 라이선스는 [OPEN_SOURCE.md](OPEN_SOURCE.md)에 정리돼 있습니다.
 
 ## 테스트
 

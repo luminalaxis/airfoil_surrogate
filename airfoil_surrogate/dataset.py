@@ -282,7 +282,7 @@ def build_dataset(cfg: ProjectConfig, cases: list[Case], resplit: bool = False) 
     yplus = [r["yplus_max"] for r in labeled if r.get("yplus_max") is not None and r["conv_state"] in usable]
     if labeled and not any(k.startswith("yplus") for r in labeled for k in r):
         warnings.append("y+ 리포트가 없습니다. 베이스 케이스에 yplus-max, yplus-avg 리포트를 추가하세요 "
-                        "(docs/FLUENT_BASE_CASE_AIRFOIL.md 9단계).")
+                        "(examples/airfoil_dataset/FLUENT_BASE_CASE_AIRFOIL.md 9단계).")
     _write_csv(out_dir / "dataset.csv", labeled)
     _write_csv(out_dir / "airfoils.csv", sorted(shapes.values(), key=lambda s: (s["split"], s["shape"])))
     plot = _plot_worst_fits(shapes, fits, cfg.root, out_dir / "cst_fits.png")
